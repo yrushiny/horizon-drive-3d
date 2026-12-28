@@ -24,6 +24,7 @@ import { HUD } from '../ui/hud.js';
 import { Minimap } from '../ui/minimap.js';
 import { LocationModal } from '../ui/locationModal.js';
 import { RadioWidget } from '../ui/radioWidget.js';
+import { TouchControls } from '../ui/touchControls.js';
 import { getZoneAt } from './worldData.js';
 
 const FIXED_DT = 1 / 60;
@@ -206,6 +207,7 @@ export class GameEngine {
 
     this.chaseCamera = new ChaseCamera(this.camera, RAPIER, world);
     this.input = new InputManager();
+    this.touchControls = new TouchControls(this.input);
     this.hud = new HUD();
     this.minimap = new Minimap();
     this.radio = new VehicleRadioController(this.playerState, () => {
@@ -352,9 +354,11 @@ export class GameEngine {
       this.accumulator += frameDt;
 
       const modalOpen = this.locationModal.isOpen;
+      this.touchControls?.syncOverlayState(modalOpen || this.minimap.expanded);
       const inputState = modalOpen
         ? { throttle: 0, brake: 1, steer: 0, handbrake: true, reset: false }
         : this.input.getState();
+      this.input.virtual.reset = false;
 
       this.vehicle.wetGripMult = this.environment.getWetGripMultiplier();
       this.vehicle.weather = this.environment.weather;

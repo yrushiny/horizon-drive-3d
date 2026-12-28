@@ -35,6 +35,7 @@
           <div id="hud-env" class="badge badge-env">16:30 · CLEAR</div>
           <div id="hud-cam-mode" class="badge badge-cam">CAM: CHASE</div>
           <button id="hud-gfx" class="badge badge-gfx" type="button" title="Cycle Graphics Quality">GFX: HIGH</button>
+          <button id="touch-toggle-btn" class="badge badge-touch" type="button" title="Toggle On-Screen Touch Controls" aria-pressed="false">TOUCH: OFF</button>
           <div id="hud-credits" class="badge badge-cr">125,000 CR</div>
         </div>
         <div class="controls-hint">
@@ -153,6 +154,25 @@
             <div class="mini-track">
               <div id="hud-cond-fill" class="mini-fill cond-fill"></div>
             </div>
+          </div>
+        </div>
+      </div>
+      <!-- Mobile Multi-Touch Driving Controls -->
+      <div id="touch-controls" class="touch-controls" aria-hidden="true">
+        <div class="touch-steer-pad">
+          <button id="touch-left" class="touch-btn touch-steer-btn" type="button" aria-label="Steer Left">◀</button>
+          <button id="touch-right" class="touch-btn touch-steer-btn" type="button" aria-label="Steer Right">▶</button>
+        </div>
+
+        <div class="touch-right-cluster">
+          <div class="touch-actions-row">
+            <button id="touch-camera" class="touch-btn touch-action-btn" type="button" aria-label="Switch Camera">CAM</button>
+            <button id="touch-reset" class="touch-btn touch-action-btn" type="button" aria-label="Reset Car">RST</button>
+          </div>
+          <div class="touch-pedals-pad">
+            <button id="touch-handbrake" class="touch-btn touch-pedal-btn touch-hb-btn" type="button" aria-label="Handbrake">HB</button>
+            <button id="touch-brake" class="touch-btn touch-pedal-btn touch-brake-btn" type="button" aria-label="Brake or Reverse">BRAKE</button>
+            <button id="touch-gas" class="touch-btn touch-pedal-btn touch-gas-btn" type="button" aria-label="Accelerate">GAS</button>
           </div>
         </div>
       </div>
