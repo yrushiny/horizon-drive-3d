@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0b1018" />
+    <title>Horizon Drive — Open-World Driving Simulator</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Loading overlay -->
+    <div id="loading-overlay" class="overlay">
+      <div class="loading-card">
+        <div class="brand-mark">HORIZON<span>DRIVE</span></div>
+        <div class="loading-bar-track">
+          <div id="loading-bar-fill" class="loading-bar-fill"></div>
+        </div>
+        <p id="loading-status" class="loading-status">Initializing physics engine…</p>
+      </div>
+    </div>
+
+    <!-- Driving HUD -->
+    <div id="hud" class="hud hidden">
+      <div class="hud-top-left">
+        <div class="badge-row">
+          <div class="badge">HORIZON DRIVE</div>
+          <div id="hud-zone" class="badge badge-zone">CITY CENTER</div>
+          <div id="hud-surface" class="badge badge-surface">ASPHALT</div>
+          <div id="hud-drive-mode" class="badge badge-mode" data-mode="NORMAL">MODE: NORMAL</div>
+          <div id="hud-env" class="badge badge-env">16:30 · CLEAR</div>
+          <div id="hud-cam-mode" class="badge badge-cam">CAM: CHASE</div>
+          <button id="hud-gfx" class="badge badge-gfx" type="button" title="Cycle Graphics Quality">GFX: HIGH</button>
+          <div id="hud-credits" class="badge badge-cr">125,000 CR</div>
+        </div>
+        <div class="controls-hint">
+          <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / Arrows</span> Drive
+          <span class="sep">·</span>
+          <span><kbd>Space</kbd> Handbrake</span>
+          <span class="sep">·</span>
+          <span><kbd>M</kbd>/<kbd>B</kbd>/<kbd>N</kbd> Mode</span>
+          <span class="sep">·</span>
+          <span><kbd>C</kbd> Camera</span>
+          <span class="sep">·</span>
+          <span><kbd>Tab</kbd> Map</span>
+          <span class="sep">·</span>
+          <span><kbd>E</kbd> Interact</span>
+          <span class="sep">·</span>
+          <span><kbd>T</kbd> Time</span>
+          <span class="sep">·</span>
+          <span><kbd>V</kbd> Weather</span>
+          <span class="sep">·</span>
+          <span><kbd>R</kbd> Reset</span>
+        </div>
+      </div>
+
+      <!-- Top-right live rotating minimap -->
+      <div id="minimap-wrap" class="minimap-wrap" title="Click or press Tab to expand map">
+        <canvas id="minimap-canvas"></canvas>
+        <div id="minimap-north" class="minimap-north">N</div>
+        <div class="minimap-hint">TAB</div>
+      </div>
+
+      <!-- Interactive Location Prompt (Dealership / Workshop / Fuel) -->
+      <button id="hud-interact-btn" class="interact-prompt hidden" type="button">
+        <kbd>E</kbd>
+        <div>
+          <div id="hud-interact-title" class="interact-title">Horizon Motors Dealership</div>
+          <div id="hud-interact-sub" class="interact-sub">Browse & Switch Vehicles</div>
+        </div>
+      </button>
+
+      <!-- Transient Status Toast -->
+      <div id="hud-toast" class="hud-toast hidden"></div>
+
+      <!-- Compact In-Game Vehicle Radio (bottom-left) -->
+      <div id="radio-widget" class="radio-widget">
+        <div class="radio-header">
+          <div class="radio-brand">
+            <span class="radio-dot"></span>
+            <span id="radio-station">HORIZON FM</span>
+            <span id="radio-count" class="radio-count">0/0</span>
+          </div>
+          <button id="radio-minimize" class="radio-min-btn" type="button">Hide</button>
+        </div>
+        <div id="radio-body" class="radio-body">
+          <div id="radio-title" class="radio-title">Loading songs…</div>
+          <div id="radio-artist" class="radio-artist">Horizon FM</div>
+          <div class="radio-controls">
+            <button id="radio-prev" class="radio-btn" type="button" aria-label="Previous Track">⏮</button>
+            <button id="radio-play" class="radio-btn radio-play-btn" type="button" aria-label="Play">▶</button>
+            <button id="radio-next" class="radio-btn" type="button" aria-label="Next Track">⏭</button>
+            <button id="radio-mute" class="radio-btn" type="button" aria-label="Mute">🔊</button>
+            <input
+              id="radio-volume"
+              class="radio-volume"
+              type="range"
+              min="0"
+              max="1"
+              step="0.02"
+              value="0.65"
+              aria-label="Radio Volume"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-bottom-right">
+        <div class="mode-switcher" role="group" aria-label="Driving Mode">
+          <button type="button" class="mode-btn active" data-drive-mode="NORMAL">NORMAL <small>M</small></button>
+          <button type="button" class="mode-btn" data-drive-mode="SPORT">SPORT <small>B</small></button>
+          <button type="button" class="mode-btn" data-drive-mode="RACE">RACE <small>N</small></button>
+        </div>
+        <div class="telemetry-cluster">
+          <div class="gear-box">
+            <span class="telemetry-label">GEAR</span>
+            <span id="hud-gear" class="gear-value">N</span>
+          </div>
+          <div class="divider"></div>
+          <div class="speed-box">
+            <span id="hud-speed" class="speed-value">0</span>
+            <span class="telemetry-label">KM/H</span>
+          </div>
+        </div>
+
+        <div class="rpm-header">
+          <span class="telemetry-label">RPM</span>
+          <span id="hud-rpm-value" class="rpm-numeric">900</span>
+        </div>
+        <div class="rpm-bar-track">
+          <div id="hud-rpm-fill" class="rpm-bar-fill"></div>
+        </div>
+
+        <div class="status-bars">
+          <div class="status-item">
+            <div class="status-row">
+              <span>FUEL</span>
+              <span id="hud-fuel-pct">100%</span>
+            </div>
+            <div class="mini-track">
+              <div id="hud-fuel-fill" class="mini-fill fuel-fill"></div>
+            </div>
+          </div>
+          <div class="status-item">
+            <div class="status-row">
+              <span>COND</span>
+              <span id="hud-cond-pct">100%</span>
+            </div>
+            <div class="mini-track">
+              <div id="hud-cond-fill" class="mini-fill cond-fill"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Expanded Full-World Map Overlay -->
+    <div id="fullmap-overlay" class="fullmap-overlay hidden">
+      <div class="fullmap-card">
+        <div class="fullmap-header">
+          <div>
+            <div class="fullmap-title">HORIZON WORLD MAP</div>
+            <div class="fullmap-sub">City Center · North Highway · Oakridge Village</div>
+          </div>
+          <button id="fullmap-close" class="fullmap-close" type="button">Close (Tab)</button>
+        </div>
+        <canvas id="fullmap-canvas" class="fullmap-canvas"></canvas>
+        <div class="fullmap-legend">
+          <span><i style="background:#38bdf8"></i>Fuel</span>
+          <span><i style="background:#f97316"></i>Dealership</span>
+          <span><i style="background:#a855f7"></i>Workshop</span>
+          <span><i style="background:#eab308"></i>Market</span>
+          <span><i style="background:#22c55e"></i>Farm</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Dealership / Workshop Physical Location Modal -->
+    <div id="location-modal" class="loc-modal-overlay hidden">
+      <div class="loc-modal-card">
+        <div class="loc-modal-header">
+          <div>
+            <div id="loc-modal-title" class="fullmap-title">HORIZON MOTORS DEALERSHIP</div>
+            <div id="loc-modal-sub" class="fullmap-sub">Browse vehicles</div>
+          </div>
+          <div class="loc-header-right">
+            <span id="loc-modal-credits" class="badge badge-cr">125,000 CR</span>
+            <button id="loc-modal-close" class="fullmap-close" type="button">Exit (Esc)</button>
+          </div>
+        </div>
+        <div id="loc-modal-body" class="loc-modal-body"></div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

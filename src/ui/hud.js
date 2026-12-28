@@ -1,0 +1,186 @@
+/**
+ * Driving HUD updater for speed, gear, real RPM, camera mode, fuel & condition.
+ */
+export class HUD {
+  constructor() {
+    this.root = document.getElementById('hud');
+    this.speedEl = document.getElementById('hud-speed');
+    this.gearEl = document.getElementById('hud-gear');
+    this.rpmValueEl = document.getElementById('hud-rpm-value');
+    this.rpmFillEl = document.getElementById('hud-rpm-fill');
+    this.camModeEl = document.getElementById('hud-cam-mode');
+    this.zoneEl = document.getElementById('hud-zone');
+    this.creditsEl = document.getElementById('hud-credits');
+    this.envEl = document.getElementById('hud-env');
+    this.surfaceEl = document.getElementById('hud-surface');
+    this.modeBadgeEl = document.getElementById('hud-drive-mode');
+    this.gfxBadgeEl = document.getElementById('hud-gfx');
+    this.modeBtns = document.querySelectorAll('[data-drive-mode]');
+    this.interactBtn = document.getElementById('hud-interact-btn');
+    this.interactTitleEl = document.getElementById('hud-interact-title');
+    this.interactSubEl = document.getElementById('hud-interact-sub');
+    this.toastEl = document.getElementById('hud-toast');
+    this.fuelPctEl = document.getElementById('hud-fuel-pct');
+    this.fuelFillEl = document.getElementById('hud-fuel-fill');
+    this.condPctEl = document.getElementById('hud-cond-pct');
+    this.condFillEl = document.getElementById('hud-cond-fill');
+
+    this._lastSpeed = -1;
+    this._lastGear = '';
+    this._lastRpm = -1;
+    this._lastFuel = -1;
+    this._lastCond = -1;
+    this._lastZone = '';
+    this._lastCredits = -1;
+    this._lastInteractId = null;
+    this._lastEnvText = '';
+    this._lastSurface = '';
+    this._lastDriveMode = '';
+    this._toastTimer = null;
+  }
+
+  onDrivingModeClick(cb) {
+    this.modeBtns?.forEach((btn) => {
+      btn.addEventListener('click', () => cb(btn.dataset.driveMode));
+    });
+  }
+
+  onGfxClick(cb) {
+    this.gfxBadgeEl?.addEventListener('click', cb);
+  }
+
+  setGraphicsQuality(label) {
+    if (this.gfxBadgeEl) {
+      this.gfxBadgeEl.textContent = `GFX: ${label}`;
+    }
+  }
+
+  setDrivingMode(modeId) {
+    if (modeId === this._lastDriveMode) return;
+    this._lastDriveMode = modeId;
+    if (this.modeBadgeEl) {
+      this.modeBadgeEl.textContent = `MODE: ${modeId}`;
+      this.modeBadgeEl.dataset.mode = modeId;
+    }
+    this.modeBtns?.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.driveMode === modeId);
+    });
+  }
+
+  setSurface(label) {
+    const up = (label || 'Asphalt').toUpperCase();
+    if (up !== this._lastSurface) {
+      this._lastSurface = up;
+      if (this.surfaceEl) this.surfaceEl.textContent = up;
+    }
+  }
+
+  setEnvironment(timeStr, weather) {
+    const txt = `${timeStr} · ${weather}`;
+    if (txt !== this._lastEnvText) {
+      this._lastEnvText = txt;
+      if (this.envEl) this.envEl.textContent = txt;
+    }
+  }
+
+  onInteractClick(cb) {
+    this.interactBtn?.addEventListener('click', cb);
+  }
+
+  setCredits(credits) {
+    const val = Math.floor(credits);
+    if (val !== this._lastCredits) {
+      this._lastCredits = val;
+      if (this.creditsEl) this.creditsEl.textContent = `${val.toLocaleString()} CR`;
+    }
+  }
+
+  setInteractLocation(loc, hidden = false) {
+    if (!loc || hidden) {
+      if (this._lastInteractId !== null) {
+        this._lastInteractId = null;
+        this.interactBtn?.classList.add('hidden');
+      }
+      return;
+    }
+    if (loc.id !== this._lastInteractId) {
+      this._lastInteractId = loc.id;
+      if (this.interactTitleEl) this.interactTitleEl.textContent = loc.name;
+      if (this.interactSubEl) this.interactSubEl.textContent = loc.actionLabel;
+      this.interactBtn?.classList.remove('hidden');
+    }
+  }
+
+  showToast(message) {
+    if (!this.toastEl) return;
+    this.toastEl.textContent = message;
+    this.toastEl.classList.remove('hidden');
+    clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => {
+      this.toastEl?.classList.add('hidden');
+    }, 2600);
+  }
+
+  setZone(name) {
+    if (name !== this._lastZone) {
+      this._lastZone = name;
+      if (this.zoneEl) this.zoneEl.textContent = name;
+    }
+  }
+
+  show() {
+    this.root?.classList.remove('hidden');
+  }
+
+  hide() {
+    this.root?.classList.add('hidden');
+  }
+
+  setCameraMode(mode) {
+    if (this.camModeEl) {
+      this.camModeEl.textContent = `CAM: ${mode}`;
+    }
+  }
+
+  update(vehicle) {
+    const roundedSpeed = Math.round(vehicle.speedKmh);
+    if (roundedSpeed !== this._lastSpeed) {
+      this._lastSpeed = roundedSpeed;
+      if (this.speedEl) this.speedEl.textContent = String(roundedSpeed);
+    }
+
+    if (vehicle.gear !== this._lastGear) {
+      this._lastGear = vehicle.gear;
+      if (this.gearEl) this.gearEl.textContent = vehicle.gear;
+    }
+
+    const roundedRpm = Math.round(vehicle.rpm / 25) * 25;
+    if (roundedRpm !== this._lastRpm) {
+      this._lastRpm = roundedRpm;
+      if (this.rpmValueEl) this.rpmValueEl.textContent = String(roundedRpm);
+    }
+
+    if (this.rpmFillEl) {
+      const pct = Math.round(Math.min(1, Math.max(0, vehicle.rpmNormalized)) * 100);
+      this.rpmFillEl.style.width = `${pct}%`;
+    }
+
+    const fuelPct = Math.round(vehicle.fuel * 100);
+    if (fuelPct !== this._lastFuel) {
+      this._lastFuel = fuelPct;
+      if (this.fuelPctEl) this.fuelPctEl.textContent = `${fuelPct}%`;
+      if (this.fuelFillEl) this.fuelFillEl.style.width = `${fuelPct}%`;
+    }
+
+    const condPct = Math.round(vehicle.condition);
+    if (condPct !== this._lastCond) {
+      this._lastCond = condPct;
+      if (this.condPctEl) this.condPctEl.textContent = `${condPct}%`;
+      if (this.condFillEl) {
+        this.condFillEl.style.width = `${condPct}%`;
+        this.condFillEl.style.background =
+          condPct > 60 ? '#4ade80' : condPct > 30 ? '#facc15' : '#ef4444';
+      }
+    }
+  }
+}

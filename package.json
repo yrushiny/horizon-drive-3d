@@ -1,0 +1,18 @@
+{
+  "name": "open-world-racing",
+  "version": "0.1.0",
+  "description": "3D open-world car racing game built with Three.js, Vite, and Rapier.js",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.6"
+  }
+}

@@ -1,0 +1,451 @@
+import * as THREE from 'three';
+import { createPhysicsWorld } from './physics.js';
+import { createGameScene } from './scene.js';
+import { buildOpenWorld } from './openWorld.js';
+import { WaterSystem } from './waterSystem.js';
+import { GraphicsPipeline } from './graphicsPipeline.js';
+import { PROFILE_ORDER, detectDefaultQuality } from './graphicsSettings.js';
+import { createSportsCarMesh } from './carMesh.js';
+import { VehicleController } from './vehicle.js';
+import {
+  DEFAULT_CUSTOMIZATION,
+  VEHICLE_SPECS,
+  buildEffectiveSpec,
+} from './vehicleSpecs.js';
+import { ChaseCamera } from './camera.js';
+import { InputManager } from './input.js';
+import { TrafficManager } from './trafficManager.js';
+import { LocationManager } from './locations.js';
+import { EnvironmentController } from './environment.js';
+import { TireEffectsSystem } from './tireEffects.js';
+import { VehicleRadioController } from './vehicleRadioController.js';
+import { loadSaveState, writeSaveState } from './saveSystem.js';
+import { HUD } from '../ui/hud.js';
+import { Minimap } from '../ui/minimap.js';
+import { LocationModal } from '../ui/locationModal.js';
+import { RadioWidget } from '../ui/radioWidget.js';
+import { getZoneAt } from './worldData.js';
+
+const FIXED_DT = 1 / 60;
+const _sunDir = new THREE.Vector3();
+
+/**
+ * Coordinates the Three.js renderer, GraphicsPipeline (selective bloom & quality profiles),
+ * Chunked LOD terrain, WaterSystem (planar reflections & animated normals),
+ * Multi-species FoliageSystem, Rapier.js physics, Traffic AI, Radio, and UI.
+ */
+export class GameEngine {
+  constructor(canvas, onProgress) {
+    this.canvas = canvas;
+    this.onProgress = onProgress || (() => {});
+    this.running = false;
+    this.rafId = null;
+    this.accumulator = 0;
+    this.lastTime = 0;
+
+    this.playerState = loadSaveState();
+    this._distanceBuffer = 0;
+    this._saveTimer = 0;
+    this._fpsFrames = 0;
+    this._fpsAccum = 0;
+    this._currentFps = 60;
+
+    this._onResize = () => this.resize();
+    this._onEscKey = (e) => {
+      if (e.code === 'Escape' && this.locationModal?.isOpen) {
+        this.locationModal.close();
+      }
+    };
+  }
+
+  _getCurrentMods() {
+    const id = this.playerState.currentVehicleId;
+    if (!this.playerState.vehicleMods[id]) {
+      const baseColor = VEHICLE_SPECS[id]?.defaultColor || '#d9301c';
+      this.playerState.vehicleMods[id] = { ...DEFAULT_CUSTOMIZATION, paintColor: baseColor };
+    }
+    return this.playerState.vehicleMods[id];
+  }
+
+  _saveCurrentVehicleStatus() {
+    if (!this.vehicle) return;
+    const id = this.playerState.currentVehicleId;
+    this.playerState.vehicleStatus[id] = {
+      condition: this.vehicle.condition,
+      fuel: this.vehicle.fuel,
+    };
+  }
+
+  _persistSave() {
+    this._saveCurrentVehicleStatus();
+    if (this.environment) {
+      this.playerState.timeOfDay = this.environment.timeOfDay;
+      this.playerState.weather = this.environment.weather;
+    }
+    if (this.radio) {
+      this.playerState.radioVolume = this.radio.volume;
+      this.playerState.radioMuted = this.radio.muted;
+      this.playerState.radioTrackIndex = this.radio.currentIndex;
+    }
+    writeSaveState(this.playerState);
+  }
+
+  _applyCurrentVehicleConfig() {
+    const id = this.playerState.currentVehicleId;
+    const mods = this._getCurrentMods();
+    this.carMesh.applyCustomization(id, mods);
+    const effectiveSpec = buildEffectiveSpec(id, mods);
+    this.vehicle.applySpec(effectiveSpec);
+
+    const status = this.playerState.vehicleStatus[id] || { condition: 100, fuel: 1.0 };
+    this.vehicle.condition = status.condition;
+    this.vehicle.fuel = status.fuel;
+  }
+
+  _applyGraphicsProfile(profileId) {
+    const cfg = this.graphicsPipeline.applyProfile(profileId);
+    this.playerState.graphicsQuality = cfg.id;
+    this.waterSystem?.setQuality(cfg.id);
+    this.worldObjects?.foliageSystem?.setQuality(cfg.id);
+    this.hud?.setGraphicsQuality(cfg.label);
+  }
+
+  _handleInteract() {
+    if (this.locationModal.isOpen) return;
+    const loc = this.locationManager.activeLocation;
+    if (!loc) return;
+
+    if (loc.type === 'fuel') {
+      this.vehicle.fuel = 1.0;
+      this.vehicle.condition = Math.min(100, Math.max(this.vehicle.condition, 85));
+      this._persistSave();
+      this.hud.showToast(`${loc.name}: Refueled to 100%!`);
+      return;
+    }
+
+    if (loc.type === 'shop') {
+      this.playerState.credits += 500;
+      this.vehicle.condition = Math.min(100, this.vehicle.condition + 15);
+      this._persistSave();
+      this.hud.showToast(`${loc.name}: +500 CR & Refresh!`);
+      return;
+    }
+
+    if (loc.type === 'scenic') {
+      this.playerState.credits += 1000;
+      this._persistSave();
+      this.hud.showToast(`${loc.name}: +1,000 CR Scenic Bonus!`);
+      return;
+    }
+
+    if (loc.type === 'dealership' || loc.type === 'workshop' || loc.type === 'exchange') {
+      this.vehicle.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      this.vehicle.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      this.chaseCamera.setWorkshopPreview(true);
+      this.locationModal.open(loc.type);
+    }
+  }
+
+  async init() {
+    this.onProgress(20, 'Loading Rapier.js physics engine…');
+    const { RAPIER, world } = await createPhysicsWorld();
+    this.RAPIER = RAPIER;
+    this.world = world;
+
+    this.onProgress(40, 'Initializing 3D renderer, shaders & bloom…');
+    const sceneContext = createGameScene(this.canvas);
+    this.renderer = sceneContext.renderer;
+    this.scene = sceneContext.scene;
+    this.camera = sceneContext.camera;
+    this.sunLight = sceneContext.sunLight;
+
+    this.onProgress(58, 'Generating peninsula terrain, mountains, city & forests…');
+    this.worldObjects = buildOpenWorld(
+      this.scene,
+      RAPIER,
+      world,
+      sceneContext.maxAnisotropy
+    );
+    this.waterSystem = new WaterSystem(this.scene, sceneContext.isMobile);
+
+    this.onProgress(76, 'Initializing atmosphere, traffic AI & locations…');
+    this.environment = new EnvironmentController(
+      sceneContext,
+      this.worldObjects,
+      sceneContext.isMobile
+    );
+    this.environment.setState(this.playerState.timeOfDay, this.playerState.weather);
+
+    this.trafficManager = new TrafficManager(
+      this.scene,
+      RAPIER,
+      world,
+      this.worldObjects.trafficLights,
+      sceneContext.isMobile
+    );
+    this.locationManager = new LocationManager(this.scene);
+    this.tireEffects = new TireEffectsSystem(this.scene, sceneContext.isMobile);
+
+    this.onProgress(88, 'Loading vehicle & audio radio…');
+    const mods = this._getCurrentMods();
+    this.carMesh = createSportsCarMesh(this.playerState.currentVehicleId, mods);
+    this.scene.add(this.carMesh.root);
+
+    this.vehicle = new VehicleController(
+      RAPIER,
+      world,
+      this.carMesh,
+      buildEffectiveSpec(this.playerState.currentVehicleId, mods)
+    );
+    const savedStatus = this.playerState.vehicleStatus[this.playerState.currentVehicleId];
+    if (savedStatus) {
+      this.vehicle.condition = savedStatus.condition;
+      this.vehicle.fuel = savedStatus.fuel;
+    }
+    this.vehicle.drivingModeController.setMode(this.playerState.drivingMode || 'NORMAL');
+
+    this.chaseCamera = new ChaseCamera(this.camera, RAPIER, world);
+    this.input = new InputManager();
+    this.hud = new HUD();
+    this.minimap = new Minimap();
+    this.radio = new VehicleRadioController(this.playerState, () => {
+      this.radioWidget?.render();
+    });
+    this.radioWidget = new RadioWidget(this.radio);
+    this.radio.loadLibrary();
+
+    const defaultQuality =
+      this.playerState.graphicsQuality || detectDefaultQuality(sceneContext.isMobile);
+    this.graphicsPipeline = new GraphicsPipeline(
+      this.renderer,
+      this.scene,
+      this.camera,
+      this.sunLight,
+      defaultQuality
+    );
+    this._applyGraphicsProfile(defaultQuality);
+
+    this.locationModal = new LocationModal({
+      getState: () => ({
+        credits: this.playerState.credits,
+        ownedVehicles: this.playerState.ownedVehicles,
+        currentVehicleId: this.playerState.currentVehicleId,
+        mods: this._getCurrentMods(),
+        condition: this.vehicle.condition,
+      }),
+      onBuyOrSelectVehicle: (vehicleId) => {
+        const spec = VEHICLE_SPECS[vehicleId];
+        if (!spec) return;
+        this._saveCurrentVehicleStatus();
+
+        const owned = this.playerState.ownedVehicles.includes(vehicleId);
+        if (!owned) {
+          if (this.playerState.credits < spec.price) return;
+          this.playerState.credits -= spec.price;
+          this.playerState.ownedVehicles.push(vehicleId);
+          this.playerState.vehicleStatus[vehicleId] = { condition: 100, fuel: 1.0 };
+          this.hud.showToast(`Purchased & saved ${spec.name}!`);
+        } else {
+          this.hud.showToast(`Switched to ${spec.name}`);
+        }
+        this.playerState.currentVehicleId = vehicleId;
+        this._applyCurrentVehicleConfig();
+        this._persistSave();
+      },
+      onApplyMod: (key, val, cost) => {
+        if (this.playerState.credits < cost) return;
+        const modsObj = this._getCurrentMods();
+        if (modsObj[key] === val) return;
+        this.playerState.credits -= cost;
+        modsObj[key] = val;
+        this._applyCurrentVehicleConfig();
+        this._persistSave();
+        this.hud.showToast('Workshop upgrade saved!');
+      },
+      onRepair: (cost) => {
+        if (this.playerState.credits < cost) return;
+        this.playerState.credits -= cost;
+        this.vehicle.condition = 100;
+        this._persistSave();
+        this.hud.showToast('Vehicle repaired & saved!');
+      },
+      onClose: () => {
+        this.chaseCamera.setWorkshopPreview(false);
+        this._persistSave();
+      },
+    });
+
+    this.input.onCameraSwitch(() => {
+      if (this.locationModal.isOpen) return;
+      const mode = this.chaseCamera.cycleMode();
+      this.hud.setCameraMode(mode);
+    });
+
+    this.input.onMapToggle(() => {
+      if (this.locationModal.isOpen) return;
+      this.minimap.toggle();
+    });
+
+    this.input.onInteract(() => this._handleInteract());
+    this.hud.onInteractClick(() => this._handleInteract());
+
+    this.hud.onGfxClick(() => {
+      const idx = PROFILE_ORDER.indexOf(this.graphicsPipeline.profileId);
+      const next = PROFILE_ORDER[(idx + 1) % PROFILE_ORDER.length];
+      this._applyGraphicsProfile(next);
+      this.hud.showToast(`Graphics: ${next}`);
+      this._persistSave();
+    });
+
+    this.input.onTimeToggle(() => {
+      const label = this.environment.cycleTimePreset();
+      this.hud.showToast(`Time: ${label} (${this.environment.getFormattedTime()})`);
+      this._persistSave();
+    });
+
+    this.input.onWeatherToggle(() => {
+      const w = this.environment.cycleWeather();
+      this.hud.showToast(`Weather: ${w}`);
+      this._persistSave();
+    });
+
+    const selectDrivingMode = (modeId) => {
+      if (this.vehicle.drivingModeController.setMode(modeId)) {
+        this.playerState.drivingMode = modeId;
+        this.hud.setDrivingMode(modeId);
+        this.hud.showToast(`Driving Mode: ${modeId}`);
+        this._persistSave();
+      }
+    };
+    this.input.onDrivingModeSelect(selectDrivingMode);
+    this.hud.onDrivingModeClick(selectDrivingMode);
+
+    this.world.step();
+    this.vehicle.capturePostPhysicsState();
+    this.vehicle.syncVisual(1, FIXED_DT);
+    this.environment.update(0, this.vehicle.position, this.carMesh);
+    this.worldObjects.chunkedTerrain?.updateLOD(this.vehicle.position, this.graphicsPipeline.profileId);
+    this.chaseCamera.snapTo(this.vehicle);
+    this.hud.setCameraMode(this.chaseCamera.mode);
+    this.hud.setCredits(this.playerState.credits);
+    this.hud.setEnvironment(this.environment.getFormattedTime(), this.environment.weather);
+    this.hud.setDrivingMode(this.vehicle.drivingModeController.modeId);
+
+    window.addEventListener('resize', this._onResize);
+    window.addEventListener('keydown', this._onEscKey);
+
+    this.onProgress(100, 'Ready to drive');
+  }
+
+  start() {
+    if (this.running) return;
+    this.running = true;
+    this.hud.show();
+    this.lastTime = performance.now();
+
+    const tick = (now) => {
+      if (!this.running) return;
+      this.rafId = requestAnimationFrame(tick);
+
+      const frameDt = Math.min(0.05, Math.max(0, (now - this.lastTime) / 1000));
+      this.lastTime = now;
+      this.accumulator += frameDt;
+
+      const modalOpen = this.locationModal.isOpen;
+      const inputState = modalOpen
+        ? { throttle: 0, brake: 1, steer: 0, handbrake: true, reset: false }
+        : this.input.getState();
+
+      this.vehicle.wetGripMult = this.environment.getWetGripMultiplier();
+      this.vehicle.weather = this.environment.weather;
+
+      while (this.accumulator >= FIXED_DT) {
+        this.trafficManager.stepPhysics(FIXED_DT, this.vehicle);
+        this.vehicle.stepPhysics(FIXED_DT, inputState);
+        this.world.step();
+        this.vehicle.capturePostPhysicsState();
+
+        if (!modalOpen && this.vehicle.speedKmh > 5) {
+          this._distanceBuffer += Math.abs(this.vehicle.forwardSpeed) * FIXED_DT;
+          if (this._distanceBuffer >= 100) {
+            this._distanceBuffer -= 100;
+            this.playerState.credits += 25;
+          }
+        }
+        this.accumulator -= FIXED_DT;
+      }
+
+      const alpha = this.accumulator / FIXED_DT;
+      this.vehicle.syncVisual(alpha, frameDt);
+      this.tireEffects.update(frameDt, this.vehicle);
+      this.trafficManager.syncVisuals(frameDt, this.vehicle.position);
+      this.chaseCamera.update(frameDt, this.vehicle);
+      this.environment.update(frameDt, this.vehicle.position, this.carMesh);
+
+      _sunDir.subVectors(this.sunLight.position, this.vehicle.position).normalize();
+      this.worldObjects.foliageSystem?.update(frameDt, _sunDir);
+      this.worldObjects.chunkedTerrain?.updateLOD(this.vehicle.position, this.graphicsPipeline.profileId);
+      this.waterSystem?.update(frameDt, this.environment.isNight);
+
+      const activeLoc = this.locationManager.update(frameDt, this.vehicle.position);
+      this.hud.setInteractLocation(activeLoc, modalOpen);
+
+      const zone = getZoneAt(this.vehicle.position.x, this.vehicle.position.z);
+      this.hud.setZone(zone.name);
+      this.hud.setSurface(this.vehicle.primarySurfaceLabel);
+      this.hud.setCredits(this.playerState.credits);
+      this.hud.setEnvironment(this.environment.getFormattedTime(), this.environment.weather);
+      this.hud.update(this.vehicle);
+      this.minimap.update(this.vehicle, this.trafficManager.agents);
+
+      this._saveTimer += frameDt;
+      if (this._saveTimer >= 5.0) {
+        this._saveTimer = 0;
+        this._persistSave();
+      }
+
+      this.graphicsPipeline.render();
+
+      this._fpsFrames++;
+      this._fpsAccum += frameDt;
+      if (this._fpsAccum >= 0.5) {
+        this._currentFps = Math.round(this._fpsFrames / this._fpsAccum);
+        this._fpsFrames = 0;
+        this._fpsAccum = 0;
+        window.__HORIZON_METRICS__ = {
+          fps: this._currentFps,
+          quality: this.graphicsPipeline.profileId,
+          drawCalls: this.renderer.info.render.calls,
+          triangles: this.renderer.info.render.triangles,
+          textures: this.renderer.info.memory.textures,
+          geometries: this.renderer.info.memory.geometries,
+          programs: this.renderer.info.programs?.length || 0,
+        };
+      }
+    };
+
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  resize() {
+    if (!this.renderer || !this.camera) return;
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(width, height);
+    this.graphicsPipeline?.resize(width, height);
+  }
+
+  dispose() {
+    this._persistSave();
+    this.running = false;
+    if (this.rafId !== null) cancelAnimationFrame(this.rafId);
+    window.removeEventListener('resize', this._onResize);
+    window.removeEventListener('keydown', this._onEscKey);
+    this.input?.dispose();
+    this.radio?.dispose();
+    this.graphicsPipeline?.dispose();
+    this.renderer?.dispose();
+  }
+}
