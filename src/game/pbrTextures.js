@@ -198,11 +198,12 @@ export function createRoadPBRMaps(type, lengthMeters, maxAnisotropy = 4) {
   rCtx.fillRect(w * 0.62, h * 0.18, 42, 68);
 
   // Fine asphalt stone aggregate across albedo, roughness & height buffer
+  // Kept subtle so tarmac reads silky & photographic without sparkly noise
   const img = ctx.getImageData(0, 0, w, h);
   const rImg = rCtx.getImageData(0, 0, w, h);
   const d = img.data;
   const rd = rImg.data;
-  const grainAmp = type === 'village' ? 30 : 22;
+  const grainAmp = type === 'village' ? 18 : 11;
 
   for (let i = 0; i < w * h; i++) {
     const n = (Math.random() - 0.5) * grainAmp;
@@ -211,10 +212,10 @@ export function createRoadPBRMaps(type, lengthMeters, maxAnisotropy = 4) {
     d[p + 1] = Math.max(0, Math.min(255, d[p + 1] + n));
     d[p + 2] = Math.max(0, Math.min(255, d[p + 2] + n));
 
-    const rv = Math.max(50, Math.min(248, rd[p] + n * 1.1));
+    const rv = Math.max(115, Math.min(250, rd[p] + n * 0.7));
     rd[p] = rd[p + 1] = rd[p + 2] = rv;
 
-    heightBuf[i] = Math.max(0, Math.min(255, Math.round(128 + n * 3.2)));
+    heightBuf[i] = Math.max(0, Math.min(255, Math.round(128 + n * 1.45)));
   }
   ctx.putImageData(img, 0, 0);
   rCtx.putImageData(rImg, 0, 0);
@@ -260,7 +261,7 @@ export function createRoadPBRMaps(type, lengthMeters, maxAnisotropy = 4) {
   roughnessMap.repeat.set(1, repeatY);
   roughnessMap.anisotropy = maxAnisotropy;
 
-  const { normalMap, aoMap } = buildNormalAndAOFromHeight(heightBuf, w, h, 2.2, maxAnisotropy);
+  const { normalMap, aoMap } = buildNormalAndAOFromHeight(heightBuf, w, h, 0.9, maxAnisotropy);
   normalMap.repeat.set(1, repeatY);
   aoMap.repeat.set(1, repeatY);
 
@@ -342,22 +343,23 @@ export function createGroundPBRMaps(kind, repeatX = 12, repeatY = 12, maxAnisotr
       }
     }
   } else {
-    // Meadow grass with organic clover & soil mottling
-    ctx.fillStyle = '#475936';
+    // Rich sunlit Japanese hillside meadow grass (olive + deep emerald + subtle dry gold tips)
+    ctx.fillStyle = '#4e5d32';
     ctx.fillRect(0, 0, size, size);
-    rCtx.fillStyle = '#e2e2e2';
+    rCtx.fillStyle = '#ececec';
     rCtx.fillRect(0, 0, size, size);
 
-    for (let i = 0; i < 320; i++) {
+    for (let i = 0; i < 380; i++) {
       const x = Math.random() * size;
       const y = Math.random() * size;
       const r = 4 + Math.random() * 18;
+      const pick = Math.random();
       ctx.fillStyle =
-        Math.random() > 0.5
-          ? 'rgba(89, 108, 58, 0.24)'
-          : Math.random() > 0.35
-            ? 'rgba(52, 66, 38, 0.25)'
-            : 'rgba(92, 80, 54, 0.14)';
+        pick > 0.62
+          ? 'rgba(116, 118, 56, 0.24)'
+          : pick > 0.30
+            ? 'rgba(54, 72, 34, 0.28)'
+            : 'rgba(138, 110, 62, 0.16)';
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
@@ -365,12 +367,12 @@ export function createGroundPBRMaps(kind, repeatX = 12, repeatY = 12, maxAnisotr
 
     const img = ctx.getImageData(0, 0, size, size);
     for (let i = 0; i < size * size; i++) {
-      const n = (Math.random() - 0.5) * 24;
+      const n = (Math.random() - 0.5) * 20;
       const p = i * 4;
-      img.data[p] = Math.max(0, Math.min(255, img.data[p] + n * 0.8));
+      img.data[p] = Math.max(0, Math.min(255, img.data[p] + n * 0.85));
       img.data[p + 1] = Math.max(0, Math.min(255, img.data[p + 1] + n));
-      img.data[p + 2] = Math.max(0, Math.min(255, img.data[p + 2] + n * 0.6));
-      heightBuf[i] = Math.max(0, Math.min(255, Math.round(128 + n * 2.2)));
+      img.data[p + 2] = Math.max(0, Math.min(255, img.data[p + 2] + n * 0.55));
+      heightBuf[i] = Math.max(0, Math.min(255, Math.round(128 + n * 1.9)));
     }
     ctx.putImageData(img, 0, 0);
   }
@@ -401,12 +403,14 @@ export function createGroundPBRMaps(kind, repeatX = 12, repeatY = 12, maxAnisotr
 }
 
 /**
- * Creates PBR building facade textures (albedo + normal + roughness + metalness + emissive)
- * with recessed window frames, reflective glass panes, and warm lit windows.
+ * Creates realistic PBR skyscraper/apartment facade textures:
+ * Fine architectural curtain-wall mullions, dark reflective tinted glass,
+ * matte stone/metal spandrels, mechanical louver bands, and sparse varied
+ * warm/cool lit interior offices (with realistic brightness hierarchy).
  */
 export function createBuildingPBRMaps(variant = 0, maxAnisotropy = 4) {
-  const w = 256;
-  const h = 512;
+  const w = 512;
+  const h = 1024;
   const cCanvas = makeCanvas(w, h);
   const ctx = cCanvas.getContext('2d');
   const rCanvas = makeCanvas(w, h);
@@ -416,13 +420,17 @@ export function createBuildingPBRMaps(variant = 0, maxAnisotropy = 4) {
   const eCanvas = makeCanvas(w, h);
   const eCtx = eCanvas.getContext('2d');
   const heightBuf = new Uint8Array(w * h);
-  heightBuf.fill(185); // Raised masonry / aluminum mullion frame
+  heightBuf.fill(195); // Raised concrete / aluminum mullion frame
 
   const palettes = [
-    { wall: '#384554', win: '#6f9ec4', lit: '#ffe399', wallMetal: '#484848', wallRough: '#a8a8a8' },
-    { wall: '#4d5663', win: '#5b82a6', lit: '#ffd37a', wallMetal: '#555555', wallRough: '#b2b2b2' },
-    { wall: '#bfb4a5', win: '#3a5368', lit: '#ffe6ad', wallMetal: '#141414', wallRough: '#d8d8d8' },
-    { wall: '#957564', win: '#34495a', lit: '#ffdfa0', wallMetal: '#121212', wallRough: '#e0e0e0' },
+    // Modern Tokyo/Yokohama cool glass curtain tower
+    { wall: '#2a333f', spandrel: '#202731', winA: '#24364a', winB: '#1c2939', wallMetal: '#5a5a5a', wallRough: '#8a8a8a', cols: 12, rows: 26, litChance: 0.81 },
+    // Slate architectural high-rise
+    { wall: '#3e4652', spandrel: '#2c333c', winA: '#2d4154', winB: '#223140', wallMetal: '#3a3a3a', wallRough: '#9e9e9e', cols: 10, rows: 24, litChance: 0.83 },
+    // Warm limestone mid-rise apartment
+    { wall: '#9f968a', spandrel: '#81796f', winA: '#253442', winB: '#1b2632', wallMetal: '#101010', wallRough: '#e0e0e0', cols: 8, rows: 18, litChance: 0.78 },
+    // Contemporary charcoal & warm concrete residential
+    { wall: '#6e655c', spandrel: '#575049', winA: '#263440', winB: '#1d2832', wallMetal: '#141414', wallRough: '#e4e4e4', cols: 8, rows: 16, litChance: 0.79 },
   ];
   const p = palettes[variant % palettes.length];
 
@@ -435,10 +443,10 @@ export function createBuildingPBRMaps(variant = 0, maxAnisotropy = 4) {
   eCtx.fillStyle = '#000000';
   eCtx.fillRect(0, 0, w, h);
 
-  // Add subtle weathering noise on facade walls
+  // Subtle architectural stone / panel weathering
   const wImg = ctx.getImageData(0, 0, w, h);
   for (let i = 0; i < w * h; i++) {
-    const n = (Math.random() - 0.5) * 14;
+    const n = (Math.random() - 0.5) * 9;
     const idx = i * 4;
     wImg.data[idx] = Math.max(0, Math.min(255, wImg.data[idx] + n));
     wImg.data[idx + 1] = Math.max(0, Math.min(255, wImg.data[idx + 1] + n));
@@ -446,41 +454,72 @@ export function createBuildingPBRMaps(variant = 0, maxAnisotropy = 4) {
   }
   ctx.putImageData(wImg, 0, 0);
 
-  const cols = 6;
-  const rows = 14;
-  const cellW = w / cols;
-  const cellH = h / rows;
+  const cellW = w / p.cols;
+  const cellH = h / p.rows;
 
-  for (let r = 0; r < rows; r++) {
-    // Floor slab band
-    ctx.fillStyle = 'rgba(0,0,0,0.14)';
-    ctx.fillRect(0, r * cellH, w, 4);
+  for (let r = 0; r < p.rows; r++) {
+    const isMechFloor = variant < 2 && (r === 1 || r === Math.floor(p.rows * 0.52));
 
-    for (let c = 0; c < cols; c++) {
-      const wx = Math.round(c * cellW + 6);
-      const wy = Math.round(r * cellH + 8);
-      const ww = Math.round(cellW - 12);
-      const wh = Math.round(cellH - 15);
-      const isLit = hash2(c + variant * 7, r * 3 + 5) > 0.74;
+    // Horizontal architectural floor slab / spandrel band
+    ctx.fillStyle = p.spandrel;
+    ctx.fillRect(0, Math.round(r * cellH), w, isMechFloor ? Math.round(cellH * 0.85) : 7);
 
-      ctx.fillStyle = isLit ? p.lit : p.win;
+    if (isMechFloor) {
+      // Dark louvered mechanical floor adds real skyscraper realism
+      ctx.fillStyle = '#181e26';
+      for (let ly = Math.round(r * cellH + 4); ly < (r + 1) * cellH - 2; ly += 4) {
+        ctx.fillRect(0, ly, w, 2);
+      }
+      continue;
+    }
+
+    const rowCluster = hash2(r * 1.7 + variant * 11, 3.1);
+
+    for (let c = 0; c < p.cols; c++) {
+      const padX = variant < 2 ? 3 : 6;
+      const padY = variant < 2 ? 7 : 8;
+      const wx = Math.round(c * cellW + padX);
+      const wy = Math.round(r * cellH + padY);
+      const ww = Math.round(cellW - padX * 2);
+      const wh = Math.round(cellH - padY - 5);
+
+      const rng = hash2(c * 1.3 + variant * 17, r * 2.7 + 9.2);
+      const litScore = rng + (rowCluster > 0.65 ? 0.08 : -0.02);
+      const isLit = litScore > p.litChance;
+
+      // Subtle vertical sky-reflection tint variation inside unlit glass
+      const winCol = rng > 0.5 ? p.winA : p.winB;
+      ctx.fillStyle = winCol;
       ctx.fillRect(wx, wy, ww, wh);
 
-      // Smooth reflective glass roughness & slight metalness
-      rCtx.fillStyle = '#181818';
+      // Subtle blind/reflection gradient band inside glass panes
+      ctx.fillStyle = 'rgba(170, 200, 230, 0.08)';
+      ctx.fillRect(wx, wy, ww, Math.round(wh * 0.42));
+
+      // Crisp specular glass roughness & reflection metalness
+      rCtx.fillStyle = '#141414';
       rCtx.fillRect(wx, wy, ww, wh);
-      mCtx.fillStyle = '#404040';
+      mCtx.fillStyle = variant < 2 ? '#a8a8a8' : '#707070';
       mCtx.fillRect(wx, wy, ww, wh);
 
       if (isLit) {
-        eCtx.fillStyle = p.lit;
-        eCtx.fillRect(wx + 2, wy + 2, ww - 4, wh - 4);
+        // Put interior office lighting ONLY in emissiveMap so daytime skyscrapers
+        // stay pure sleek reflective mirror-glass with zero yellow squares at noon!
+        const intensity = 0.45 + hash2(c * 3.1, r * 5.7) * 0.45;
+        const coolOffice = hash2(c * 7.3 + variant, r * 2.1) > 0.72;
+        const lCol = coolOffice
+          ? `rgb(${Math.round(195 * intensity)}, ${Math.round(215 * intensity)}, ${Math.round(235 * intensity)})`
+          : `rgb(${Math.round(255 * intensity)}, ${Math.round(205 * intensity)}, ${Math.round(135 * intensity)})`;
+        const litH = hash2(c * 4.3, r * 1.9) > 0.4 ? wh - 3 : Math.round(wh * 0.62);
+        const litY = wy + (wh - litH);
+        eCtx.fillStyle = lCol;
+        eCtx.fillRect(wx + 2, litY, ww - 4, litH - 1);
       }
 
-      // Recess window panes in height buffer so window frames cast crisp normal bevels
+      // Recessed window pane height for clean bevel normals
       for (let yy = wy; yy < wy + wh && yy < h; yy++) {
         for (let xx = wx; xx < wx + ww && xx < w; xx++) {
-          heightBuf[yy * w + xx] = 90;
+          heightBuf[yy * w + xx] = 105;
         }
       }
     }
@@ -503,7 +542,7 @@ export function createBuildingPBRMaps(variant = 0, maxAnisotropy = 4) {
   emissiveMap.colorSpace = THREE.SRGBColorSpace;
   emissiveMap.wrapS = emissiveMap.wrapT = THREE.RepeatWrapping;
 
-  const { normalMap, aoMap } = buildNormalAndAOFromHeight(heightBuf, w, h, 2.5, maxAnisotropy);
+  const { normalMap, aoMap } = buildNormalAndAOFromHeight(heightBuf, w, h, 1.9, maxAnisotropy);
 
   return { map, normalMap, roughnessMap, metalnessMap, aoMap, emissiveMap };
 }

@@ -4,12 +4,12 @@ import { HandbrakeController } from './handbrakeController.js';
 import { SurfaceMaterialSystem } from './surfaceMaterialSystem.js';
 import { TirePhysicsController } from './tirePhysicsController.js';
 import { DrivingModeController } from './drivingModeController.js';
-import { getTerrainHeight } from './terrain.js';
 
 const _forward = new THREE.Vector3();
 const _right = new THREE.Vector3();
 const _up = new THREE.Vector3();
 const _vel = new THREE.Vector3();
+const _worldAccel = new THREE.Vector3();
 const _angVel = new THREE.Vector3();
 const _quat = new THREE.Quaternion();
 const _worldAnchor = new THREE.Vector3();
@@ -47,20 +47,27 @@ export class VehicleController {
     this.spawnPos = { x: 0, y: 2.8, z: 540 };
     this.wheelRadius = spec.wheelRadius || carMesh.wheelRadius;
 
-    // Create Rapier dynamic rigid body
+    // Create Rapier dynamic rigid body with Continuous Collision Detection (CCD)
+    // so high-speed driving (200+ km/h) never tunnels through barriers, poles, or walls!
     const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(this.spawnPos.x, this.spawnPos.y, this.spawnPos.z)
       .setLinearDamping(0.03)
       .setAngularDamping(0.45)
+      .setCcdEnabled(true)
       .setCanSleep(false);
     this.body = world.createRigidBody(bodyDesc);
 
-    // Main chassis collider
-    const chassisCollider = RAPIER.ColliderDesc.cuboid(0.95, 0.36, 2.15)
-      .setTranslation(0, 0.56, 0)
+    // Main chassis collider matched realistically to vehicle dimensions
+    const isSuv = this.spec.id === 'suv' || this.spec.id === 'coupe_suv';
+    const chassisCollider = RAPIER.ColliderDesc.cuboid(
+      isSuv ? 1.02 : 0.96,
+      isSuv ? 0.56 : 0.40,
+      isSuv ? 2.34 : 2.22
+    )
+      .setTranslation(0, isSuv ? 0.78 : 0.58, 0)
       .setMass(this.spec.mass)
-      .setFriction(0.28)
-      .setRestitution(0.12);
+      .setFriction(0.32)
+      .setRestitution(0.14);
     this.chassisCollider = world.createCollider(chassisCollider, this.body);
 
     // Wheel mount anchors in body-local space
@@ -94,11 +101,17 @@ export class VehicleController {
       smoothedGrip: 1.0,
       smoothedRollRes: 0.014,
       smoothedBrakeMult: 1.0,
+      smoothedCornerScale: 1.0,
+      smoothedLoad: 0,
       contactPoint: new THREE.Vector3(),
       visualOffsetY: 0,
       isFront: a.isFront,
       side: a.side,
     }));
+
+    // Reusable Rapier raycast object (avoids 240 allocations/sec!)
+    this._ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+    this.prevWorldVel = new THREE.Vector3();
 
     // Drivetrain & transmission state
     this.gearIndex = 0; // -1 = R, 0 = N, 1..6 = forward gears
@@ -151,6 +164,17 @@ export class VehicleController {
     this.tireType = newSpec.tireType || (newSpec.id === 'suv' ? 'offroad' : 'standard');
     this.wheelRadius = newSpec.wheelRadius || this.carMesh.wheelRadius;
     this.chassisCollider.setMass(this.spec.mass);
+    const isSuv = this.spec.id === 'suv' || this.spec.id === 'coupe_suv';
+    if (this.chassisCollider.setHalfExtents) {
+      this.chassisCollider.setHalfExtents({
+        x: isSuv ? 1.02 : 0.96,
+        y: isSuv ? 0.56 : 0.40,
+        z: isSuv ? 2.34 : 2.22,
+      });
+    }
+    if (this.chassisCollider.setTranslationWrtParent) {
+      this.chassisCollider.setTranslationWrtParent({ x: 0, y: isSuv ? 0.78 : 0.58, z: 0 });
+    }
     this.wheelAnchors = this.carMesh.wheels.map((w) => ({
       x: w.x,
       y: 0.62,
@@ -179,6 +203,7 @@ export class VehicleController {
     this.lateralSpeed = 0;
     this.prevForwardSpeed = 0;
     this.prevLateralSpeed = 0;
+    this.prevWorldVel.set(0, 0, 0);
     this.longAccel = 0;
     this.latAccel = 0;
     this.gearIndex = 0;
@@ -194,8 +219,11 @@ export class VehicleController {
       ws.compression = 0;
       ws.prevCompression = 0;
       ws.normalLoad = 0;
+      ws.smoothedLoad = 0;
       ws.slipAngle = 0;
       ws.spinVel = 0;
+      ws.skidIntensity = 0;
+      ws.locked = false;
     }
   }
 
@@ -234,9 +262,10 @@ export class VehicleController {
     const absForward = Math.abs(this.forwardSpeed);
     this.speedKmh = absForward * 3.6;
 
-    // Track real chassis acceleration for weight transfer & collision damage
-    const rawLongAccel = (this.forwardSpeed - this.prevForwardSpeed) / dt;
-    const rawLatAccel = (this.lateralSpeed - this.prevLateralSpeed) / dt;
+    // True world-space acceleration projected into body frame (captures full ω × v centripetal force!)
+    _worldAccel.subVectors(_vel, this.prevWorldVel).divideScalar(dt);
+    const rawLongAccel = _worldAccel.dot(_forward);
+    const rawLatAccel = _worldAccel.dot(_right);
     this.longAccel = THREE.MathUtils.lerp(this.longAccel, THREE.MathUtils.clamp(rawLongAccel, -28, 28), 0.25);
     this.latAccel = THREE.MathUtils.lerp(this.latAccel, THREE.MathUtils.clamp(rawLatAccel, -28, 28), 0.25);
 
@@ -249,6 +278,7 @@ export class VehicleController {
 
     this.prevForwardSpeed = this.forwardSpeed;
     this.prevLateralSpeed = this.lateralSpeed;
+    this.prevWorldVel.copy(_vel);
 
     // Out-of-fuel check + Driving Mode throttle pedal curve (never increases peak HP)
     const rawThrottle = this.fuel > 0 ? input.throttle : 0;
@@ -269,7 +299,7 @@ export class VehicleController {
       } else {
         driveThrottle = 0;
       }
-    } else if (input.brake > 0 && this.forwardSpeed > 0.8) {
+    } else if (input.brake > 0 && this.forwardSpeed > 0.05) {
       serviceBrake = input.brake;
     }
 
@@ -307,13 +337,15 @@ export class VehicleController {
         .applyQuaternion(_quat)
         .add(this.prevPos);
 
-      const ray = new this.RAPIER.Ray(
-        { x: _worldAnchor.x, y: _worldAnchor.y, z: _worldAnchor.z },
-        rayDir
-      );
+      this._ray.origin.x = _worldAnchor.x;
+      this._ray.origin.y = _worldAnchor.y;
+      this._ray.origin.z = _worldAnchor.z;
+      this._ray.dir.x = rayDir.x;
+      this._ray.dir.y = rayDir.y;
+      this._ray.dir.z = rayDir.z;
 
       const hit = this.world.castRay(
-        ray,
+        this._ray,
         maxRayDist,
         true,
         undefined,
@@ -333,11 +365,19 @@ export class VehicleController {
         const damperF = compressionVel * spec.suspensionDamping * modeCfg.suspensionDampMult;
         ws.normalLoad = Math.max(0, Math.min(springF + damperF, spec.mass * GRAVITY * 1.6));
 
+        // Store EXACT raycast contact point (never overwritten by recessed terrain height!)
+        ws.contactPoint.set(
+          _worldAnchor.x + rayDir.x * dist,
+          _worldAnchor.y + rayDir.y * dist,
+          _worldAnchor.z + rayDir.z * dist
+        );
+
         ws.visualOffsetY = anchor.y - (dist - this.wheelRadius);
       } else {
         ws.grounded = false;
         ws.compression = 0;
         ws.normalLoad = 0;
+        ws.smoothedLoad = THREE.MathUtils.lerp(ws.smoothedLoad, 0, Math.min(1, dt * 18));
         ws.visualOffsetY = THREE.MathUtils.lerp(ws.visualOffsetY, this.wheelRadius - 0.12, dt * 8);
       }
     }
@@ -373,7 +413,7 @@ export class VehicleController {
       );
     }
 
-    // --- 2. Dynamic Weight Transfer (Longitudinal & Lateral) ---
+    // --- 2. Dynamic Weight Transfer (Longitudinal & Lateral — corrected sign!) ---
     const staticWeight = spec.mass * GRAVITY;
     const aeroDownforce = 0.5 * spec.airDensity * spec.aeroDownforceCoeff * absForward * absForward;
     const totalVertical = staticWeight + aeroDownforce;
@@ -387,15 +427,15 @@ export class VehicleController {
     );
     const rearAxleLoad = Math.max(totalVertical * 0.22, totalVertical - frontAxleLoad);
 
-    // Lateral transfer: cornering pushes weight onto outside tires
+    // Lateral transfer: turning LEFT (latAccel < 0) loads OUTSIDE RIGHT (FR/RR) & unloads LEFT (FL/RL)!
     const dFzLatFront = (frontAxleLoad / GRAVITY * this.latAccel * spec.cgHeight) / spec.trackWidth;
     const dFzLatRear = (rearAxleLoad / GRAVITY * this.latAccel * spec.cgHeight) / spec.trackWidth;
 
     const wheelDynamicLoad = [
-      Math.max(400, frontAxleLoad * 0.5 - dFzLatFront), // FL
-      Math.max(400, frontAxleLoad * 0.5 + dFzLatFront), // FR
-      Math.max(400, rearAxleLoad * 0.5 - dFzLatRear),   // RL
-      Math.max(400, rearAxleLoad * 0.5 + dFzLatRear),   // RR
+      Math.max(0, frontAxleLoad * 0.5 + dFzLatFront), // FL
+      Math.max(0, frontAxleLoad * 0.5 - dFzLatFront), // FR
+      Math.max(0, rearAxleLoad * 0.5 + dFzLatRear),   // RL
+      Math.max(0, rearAxleLoad * 0.5 - dFzLatRear),   // RR
     ];
 
     // --- 3. Engine, RPM, Torque Curve & Gearbox ---
@@ -425,10 +465,12 @@ export class VehicleController {
           engineTorque * activeThrottle * tcsFactor * ratio * spec.finalDrive * spec.drivetrainEfficiency;
         totalDriveForce = wheelTorque / this.wheelRadius;
       } else if (absForward > 1.5) {
-        // Engine braking proportional to RPM
+        // Engine braking in proper Newtons: (engineTorque * gearRatio * finalDrive) / wheelRadius
         const rpmFrac = (this.rpm - spec.idleRpm) / (spec.redlineRpm - spec.idleRpm);
         const ebSign = this.forwardSpeed > 0 ? -1 : 1;
-        totalDriveForce = ebSign * spec.engineBrakeFactor * Math.max(0, rpmFrac) * engineTorque * Math.abs(ratio) * 0.45;
+        const ebTorque =
+          spec.engineBrakeFactor * Math.max(0, rpmFrac) * engineTorque * Math.abs(ratio) * spec.finalDrive;
+        totalDriveForce = ebSign * (ebTorque / Math.max(0.2, this.wheelRadius)) * 0.11;
       }
     }
 
@@ -457,7 +499,9 @@ export class VehicleController {
     // --- 4. Per-Wheel Surface Detection & Tire Physics ---
     let maxSlip = 0;
     const tireProfile = this.surfaceSystem.getTireProfile(this.tireType);
-    const weatherGripMult = this.weather === 'RAIN' ? 0.92 : this.weather === 'OVERCAST' ? 0.97 : 1.0;
+    const surfaceCounts = new Map();
+    let bestSurfaceLabel = this.groundedWheels === 0 ? 'Airborne' : this.primarySurfaceLabel;
+    let bestSurfaceCount = 0;
 
     for (let i = 0; i < this.wheelAnchors.length; i++) {
       const ws = this.wheelStates[i];
@@ -467,18 +511,23 @@ export class VehicleController {
         continue;
       }
 
-      const anchor = this.wheelAnchors[i];
-      _relPos.set(anchor.x, 0.14, anchor.z).applyQuaternion(_quat);
-      _contactPoint.copy(this.prevPos).add(_relPos);
-      ws.contactPoint.copy(_contactPoint);
-      ws.contactPoint.y = getTerrainHeight(_contactPoint.x, _contactPoint.z);
+      // Use exact raycast contact point & exact lever arm from rigid body origin
+      _contactPoint.copy(ws.contactPoint);
+      _relPos.subVectors(_contactPoint, this.prevPos);
 
       // Detect ground surface independently beneath THIS wheel
       const surface = this.surfaceSystem.getSurfaceAt(_contactPoint.x, _contactPoint.z, this.weather);
       ws.surfaceType = surface.id;
-      if (i === 2) {
-        this.primarySurfaceLabel = surface.label;
+      const sc = (surfaceCounts.get(surface.label) || 0) + 1;
+      surfaceCounts.set(surface.label, sc);
+      if (sc > bestSurfaceCount) {
+        bestSurfaceCount = sc;
+        bestSurfaceLabel = surface.label;
       }
+
+      // Single rain penalty: wet_asphalt already models rain grip drop (no double-scaling!)
+      const weatherGripMult =
+        this.weather === 'RAIN' && surface.id !== 'wet_asphalt' ? 0.92 : 1.0;
 
       // Velocity of the chassis at this wheel's contact patch: v + w × r
       _pointVel.crossVectors(_angVel, _relPos).add(_vel);
@@ -489,7 +538,12 @@ export class VehicleController {
 
       const vLong = _pointVel.dot(_wheelForward);
       const vLat = _pointVel.dot(_wheelRight);
-      const fz = wheelDynamicLoad[i];
+
+      // Couple real suspension normalLoad (includes ARBs & airborne unloading) into tire load fz
+      const suspLoad = THREE.MathUtils.clamp(ws.normalLoad, 0, totalVertical * 0.72);
+      const targetFz = THREE.MathUtils.lerp(wheelDynamicLoad[i], suspLoad, 0.65);
+      ws.smoothedLoad = ws.smoothedLoad > 0 ? THREE.MathUtils.lerp(ws.smoothedLoad, targetFz, Math.min(1, dt * 18)) : targetFz;
+      const fz = Math.max(0, ws.smoothedLoad);
       const tireSurfaceGrip = spec.tireGripMu * surface.baseGrip * (tireProfile.surfaceMultipliers[surface.id] ?? 1.0);
 
       // Evaluate rear-wheel handbrake independently of service brakes
@@ -497,14 +551,17 @@ export class VehicleController {
         ? this.handbrakeController.evaluateRearWheel({
             engaged: input.handbrake,
             vehicleMass: spec.mass,
+            specHandbrakeForce: spec.handbrakeForce,
+            specRearGripMult: spec.handbrakeRearGripMult,
             tireType: this.tireType,
             surfaceGrip: tireSurfaceGrip,
             wheelLoad: fz,
             vLong,
             vLat,
             absForward,
+            dt,
           })
-        : { brakeForce: 0, lateralGripMult: 1.0, isLocked: false, skidIntensity: 0 };
+        : { brakeForce: 0, longGripMult: 1.0, lateralGripMult: 1.0, isLocked: false, isParkingHold: false, skidIntensity: 0 };
 
       ws.locked = hb.isLocked;
 
@@ -550,33 +607,54 @@ export class VehicleController {
       );
     }
 
+    this.primarySurfaceLabel = bestSurfaceLabel;
     this.isSliding = maxSlip > 0.24 && absForward > 6.5;
 
-    // --- 5. Aerodynamic Drag & Subtle Stability Assistance ---
+    // --- 5. Aerodynamic Drag, Front/Rear Downforce & ESC Yaw Assistance ---
     if (absForward > 0.2) {
       const dragMag = 0.5 * spec.airDensity * spec.aeroDragArea * absForward * absForward;
       const dragSign = this.forwardSpeed > 0 ? -1 : 1;
       this.body.applyImpulse(
         {
           x: _forward.x * dragSign * dragMag * dt,
-          y: -aeroDownforce * 0.4 * dt,
+          y: 0,
           z: _forward.z * dragSign * dragMag * dt,
         },
         true
       );
+
+      // Apply aero downforce along -_up split 40% front / 60% rear so springs genuinely compress!
+      if (aeroDownforce > 5) {
+        const dfF = aeroDownforce * 0.4 * dt;
+        const dfR = aeroDownforce * 0.6 * dt;
+        _worldAnchor.set(0, 0.35, -spec.wheelbase * 0.5).applyQuaternion(_quat).add(this.prevPos);
+        this.body.applyImpulseAtPoint(
+          { x: -_up.x * dfF, y: -_up.y * dfF, z: -_up.z * dfF },
+          { x: _worldAnchor.x, y: _worldAnchor.y, z: _worldAnchor.z },
+          true
+        );
+        _worldAnchor.set(0, 0.35, spec.wheelbase * 0.5).applyQuaternion(_quat).add(this.prevPos);
+        this.body.applyImpulseAtPoint(
+          { x: -_up.x * dfR, y: -_up.y * dfR, z: -_up.z * dfR },
+          { x: _worldAnchor.x, y: _worldAnchor.y, z: _worldAnchor.z },
+          true
+        );
+      }
     }
 
-    // ESC stability yaw damping modulated by Driving Mode
+    // ESC stability yaw damping modulated by Driving Mode (let suspension handle pitch/roll naturally!)
     const curAv = this.body.angvel();
     const yawDamp = this.drivingModeController.computeStabilityYawDamping(
       maxSlip,
-      input.handbrake
+      input.handbrake,
+      this.groundedWheels,
+      absForward
     );
     this.body.setAngvel(
       {
-        x: curAv.x * Math.max(0, 1 - dt * 3.8),
+        x: curAv.x,
         y: curAv.y * Math.max(0, 1 - dt * yawDamp),
-        z: curAv.z * Math.max(0, 1 - dt * 3.8),
+        z: curAv.z,
       },
       true
     );
@@ -593,12 +671,12 @@ export class VehicleController {
         this.gearIndex = this.pendingGear;
       }
     } else {
-      // Shift logic between R / N / 1..6
-      if (this.forwardSpeed < 0.8 && input.brake > 0 && input.throttle === 0) {
+      // Shift logic between R / N / 1..6 (require near-stop before Reverse!)
+      if (this.forwardSpeed < 0.3 && input.brake > 0 && input.throttle === 0) {
         this.gearIndex = -1; // Engage Reverse
-      } else if (this.forwardSpeed > -0.8 && input.throttle > 0 && this.gearIndex <= 0) {
+      } else if (this.forwardSpeed > -0.3 && input.throttle > 0 && this.gearIndex <= 0) {
         this.gearIndex = 1; // Engage 1st gear
-      } else if (absForward < 0.9 && input.throttle === 0 && input.brake === 0) {
+      } else if (absForward < 0.5 && input.throttle === 0 && input.brake === 0) {
         this.gearIndex = 0; // Neutral at rest
       }
 
@@ -679,9 +757,9 @@ export class VehicleController {
     this.carMesh.root.position.copy(_interpPos);
     this.carMesh.root.quaternion.copy(_interpQuat);
 
-    // Subtle visual body roll & pitch driven by real measured accelerations
-    const targetRoll = THREE.MathUtils.clamp(this.latAccel * 0.0052, -0.085, 0.085);
-    const targetPitch = THREE.MathUtils.clamp(-this.longAccel * 0.0036, -0.055, 0.065);
+    // Subtle additive visual roll & pitch (corrected pitch sign! Reduced since Rapier pitches/rolls body)
+    const targetRoll = THREE.MathUtils.clamp(this.latAccel * 0.0022, -0.04, 0.04);
+    const targetPitch = THREE.MathUtils.clamp(this.longAccel * 0.0018, -0.032, 0.036);
     const smooth = Math.min(1, frameDt * 12);
     this._visRoll = THREE.MathUtils.lerp(this._visRoll, targetRoll, smooth);
     this._visPitch = THREE.MathUtils.lerp(this._visPitch, targetPitch, smooth);

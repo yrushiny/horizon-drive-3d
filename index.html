@@ -35,8 +35,11 @@
           <div id="hud-env" class="badge badge-env">16:30 · CLEAR</div>
           <div id="hud-cam-mode" class="badge badge-cam">CAM: CHASE</div>
           <button id="hud-gfx" class="badge badge-gfx" type="button" title="Cycle Graphics Quality">GFX: HIGH</button>
+          <button id="hud-dealer-btn" class="badge badge-dealer" type="button" title="Visit Dealership & Switch Cars">CARS</button>
+          <button id="hud-track-btn" class="badge badge-track" type="button" title="Teleport to Horizon Circuit Race Track">TRACK</button>
           <button id="touch-toggle-btn" class="badge badge-touch" type="button" title="Toggle On-Screen Touch Controls" aria-pressed="false">TOUCH: OFF</button>
           <div id="hud-credits" class="badge badge-cr">125,000 CR</div>
+          <div id="hud-perf" class="badge badge-perf" title="Press P to toggle performance overlay">FPS -- · DC -- · --k TRI</div>
         </div>
         <div class="controls-hint">
           <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / Arrows</span> Drive
@@ -64,6 +67,14 @@
         <canvas id="minimap-canvas"></canvas>
         <div id="minimap-north" class="minimap-north">N</div>
         <div class="minimap-hint">TAB</div>
+      </div>
+
+      <!-- Live Horizon Circuit Lap Timer (auto-shows on track) -->
+      <div id="lap-hud" class="lap-hud hidden">
+        <div class="lap-item"><span>LAP</span><b id="lap-count">1</b></div>
+        <div class="lap-item"><span>TIME</span><b id="lap-time">00:00.0</b></div>
+        <div class="lap-item"><span>BEST</span><b id="lap-best">--:--.-</b></div>
+        <div class="lap-item"><span>CP</span><b id="lap-cp">1/6</b></div>
       </div>
 
       <!-- Interactive Location Prompt (Dealership / Workshop / Fuel) -->
@@ -184,17 +195,17 @@
         <div class="fullmap-header">
           <div>
             <div class="fullmap-title">HORIZON WORLD MAP</div>
-            <div class="fullmap-sub">City Center · North Highway · Oakridge Village</div>
+            <div class="fullmap-sub">23 km² (4.8 × 4.8 km) · Divided Expressways · 5 Roundabouts · Alpine Touge · Horizon Circuit</div>
           </div>
           <button id="fullmap-close" class="fullmap-close" type="button">Close (Tab)</button>
         </div>
         <canvas id="fullmap-canvas" class="fullmap-canvas"></canvas>
         <div class="fullmap-legend">
-          <span><i style="background:#38bdf8"></i>Fuel</span>
           <span><i style="background:#f97316"></i>Dealership</span>
           <span><i style="background:#a855f7"></i>Workshop</span>
+          <span><i style="background:#f43f5e"></i>Race Track</span>
+          <span><i style="background:#38bdf8"></i>Fuel</span>
           <span><i style="background:#eab308"></i>Market</span>
-          <span><i style="background:#22c55e"></i>Farm</span>
         </div>
       </div>
     </div>

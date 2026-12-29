@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LANDMARKS, ROAD_PATHS, WORLD_BOUNDS, ZONES } from '../game/worldData.js';
+import { LANDMARKS, ROAD_PATHS, ROUNDABOUTS, TOTAL_ROAD_KM, WORLD_AREA_KM2, WORLD_BOUNDS, ZONES } from '../game/worldData.js';
 
 const _forward = new THREE.Vector3();
 
@@ -78,13 +78,15 @@ export class Minimap {
     const pts = road.points;
     if (!pts || pts.length < 2) return;
     ctx.strokeStyle =
-      road.type === 'highway'
-        ? '#eab308'
-        : road.type === 'dirt'
-          ? '#a17c52'
-          : road.type === 'village'
-            ? '#94a3b8'
-            : '#e2e8f0';
+      road.id === 'horizon_circuit'
+        ? '#f43f5e'
+        : road.type === 'highway'
+          ? '#eab308'
+          : road.type === 'dirt'
+            ? '#a17c52'
+            : road.type === 'village'
+              ? '#94a3b8'
+              : '#e2e8f0';
     ctx.lineWidth = Math.max(2.0, road.width * scale * 1.05);
     ctx.beginPath();
     ctx.moveTo(toX(pts[0].x), toY(pts[0].z));
@@ -97,44 +99,43 @@ export class Minimap {
   _drawLandmass(ctx, toX, toY) {
     // Turquoise ocean bay backdrop
     ctx.fillStyle = '#0e3c54';
-    ctx.fillRect(toX(-1300), toY(-1350), toX(1300) - toX(-1300), toY(1100) - toY(-1350));
+    ctx.fillRect(toX(-2600), toY(-2600), toX(2600) - toX(-2600), toY(2600) - toY(-2600));
 
-    // Main green peninsula matching images.jpg
+    // Massive 4.8km × 4.8km (23.04 km²) peninsula
     ctx.fillStyle = '#254229';
     ctx.beginPath();
-    ctx.moveTo(toX(-1150), toY(-1200));
-    ctx.lineTo(toX(1150), toY(-1200));
-    ctx.lineTo(toX(1150), toY(-420));
-    ctx.lineTo(toX(480), toY(-300));
-    ctx.lineTo(toX(495), toY(-60));
-    ctx.lineTo(toX(440), toY(180));
-    ctx.lineTo(toX(270), toY(360));
-    ctx.lineTo(toX(260), toY(645));
-    ctx.lineTo(toX(140), toY(660));
-    ctx.lineTo(toX(140), toY(765));
-    ctx.lineTo(toX(-30), toY(765));
-    ctx.lineTo(toX(-30), toY(660));
-    ctx.lineTo(toX(-270), toY(645));
-    ctx.lineTo(toX(-560), toY(420));
-    ctx.lineTo(toX(-1150), toY(480));
+    ctx.moveTo(toX(-2400), toY(-2400));
+    ctx.lineTo(toX(2400), toY(-2400));
+    ctx.lineTo(toX(2400), toY(-700));
+    ctx.lineTo(toX(1040), toY(-450));
+    ctx.lineTo(toX(960), toY(-80));
+    ctx.lineTo(toX(940), toY(360));
+    ctx.lineTo(toX(760), toY(720));
+    ctx.lineTo(toX(420), toY(910));
+    ctx.lineTo(toX(320), toY(940));
+    ctx.lineTo(toX(300), toY(950));
+    ctx.lineTo(toX(-60), toY(950));
+    ctx.lineTo(toX(-420), toY(890));
+    ctx.lineTo(toX(-980), toY(740));
+    ctx.lineTo(toX(-2400), toY(820));
     ctx.closePath();
     ctx.fill();
 
-    // SE Coastal Island
+    // Emerald Southeast Island
     ctx.beginPath();
-    ctx.ellipse(toX(555), toY(220), Math.abs(toX(665) - toX(555)), Math.abs(toY(340) - toY(220)), 0, 0, Math.PI * 2);
+    ctx.ellipse(toX(1580), toY(420), Math.abs(toX(1890) - toX(1580)), Math.abs(toY(700) - toY(420)), 0, 0, Math.PI * 2);
     ctx.fill();
 
     // Northern Alpine Snow Peaks hint
     ctx.fillStyle = 'rgba(226, 232, 240, 0.22)';
     ctx.beginPath();
-    ctx.ellipse(toX(0), toY(-940), Math.abs(toX(460) - toX(0)), Math.abs(toY(-760) - toY(-940)), 0, 0, Math.PI * 2);
+    ctx.ellipse(toX(100), toY(-1850), Math.abs(toX(1180) - toX(100)), Math.abs(toY(-1420) - toY(-1850)), 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Valley Lake
+    // Central Emerald Lake
     ctx.fillStyle = '#135773';
     ctx.beginPath();
-    ctx.ellipse(toX(175), toY(-110), Math.abs(toX(255) - toX(175)), Math.abs(toY(-45) - toY(-110)), 0, 0, Math.PI * 2);
+    ctx.ellipse(toX(380), toY(-260), Math.abs(toX(525) - toX(380)), Math.abs(toY(-145) - toY(-260)), 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -166,6 +167,16 @@ export class Minimap {
     ctx.lineJoin = 'round';
     for (const road of ROAD_PATHS) {
       this._strokeRoadPath(ctx, road, toX, toY, scale);
+    }
+
+    // Real-life circular roundabouts
+    for (const rb of ROUNDABOUTS) {
+      const rMid = (rb.innerR + rb.outerR) * 0.5 * scale;
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = Math.max(2.2, rb.width * scale);
+      ctx.beginPath();
+      ctx.arc(toX(rb.x), toY(rb.z), rMid, 0, Math.PI * 2);
+      ctx.stroke();
     }
 
     // Nearby traffic vehicle blips
@@ -224,10 +235,15 @@ export class Minimap {
     const h = this.fullH;
     const pad = 26;
 
-    const minX = -760;
-    const maxX = 760;
-    const minZ = -1120;
-    const maxZ = 820;
+    const minX = -2050;
+    const maxX = 2050;
+    const minZ = -2150;
+    const maxZ = 1050;
+    const subEl = document.querySelector('#fullmap-overlay .fullmap-sub');
+    if (subEl && !subEl.dataset.sized) {
+      subEl.dataset.sized = '1';
+      subEl.textContent = `${WORLD_AREA_KM2.toFixed(1)} km² · ${TOTAL_ROAD_KM} km Roads · 5 Roundabouts · Expressways · Alpine Touge`;
+    }
 
     const scaleX = (w - pad * 2) / (maxX - minX);
     const scaleZ = (h - pad * 2) / (maxZ - minZ);
@@ -251,6 +267,16 @@ export class Minimap {
       this._strokeRoadPath(ctx, road, toMapX, toMapY, scale);
     }
 
+    // Circular roundabouts
+    for (const rb of ROUNDABOUTS) {
+      const rMid = (rb.innerR + rb.outerR) * 0.5 * scale;
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = Math.max(2.4, rb.width * scale);
+      ctx.beginPath();
+      ctx.arc(toMapX(rb.x), toMapY(rb.z), rMid, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
     // Zone labels (positioned cleanly away from landmark clusters)
     ctx.font = 'bold 10px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif';
     ctx.textAlign = 'center';
@@ -260,32 +286,37 @@ export class Minimap {
       const lx = z.id === 'west_hwy' ? toMapX(z.x - 55) : toMapX(z.x);
       const ly =
         z.id === 'mountains'
-          ? toMapY(z.z) + 34
+          ? toMapY(z.z) + 28
           : z.id === 'village'
-            ? toMapY(z.z) + 72
-            : z.id === 'west_hwy'
-              ? toMapY(z.z) - 80
-              : toMapY(z.z) - 18;
+            ? toMapY(z.z) - 82
+            : z.id === 'forest'
+              ? toMapY(z.z) - 10
+              : z.id === 'west_hwy'
+                ? toMapY(z.z) - 96
+                : toMapY(z.z) - 22;
       ctx.fillText(z.name, lx, ly);
     }
 
     // Landmarks
-    ctx.font = '600 9.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif';
+    ctx.font = '600 9px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif';
     for (const lm of LANDMARKS) {
       const lx = toMapX(lm.x);
       const ly = toMapY(lm.z);
       ctx.fillStyle = lm.color;
       ctx.beginPath();
-      ctx.arc(lx, ly, 4.5, 0, Math.PI * 2);
+      ctx.arc(lx, ly, 4.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#090d14';
       ctx.lineWidth = 1.4;
       ctx.stroke();
 
+      // Hide secondary overlapping label inside dense clusters while keeping the dot visible
+      if (lm.id === 'fuel_village' || lm.id === 'bistro_city' || lm.id === 'fuel_city') continue;
+
       ctx.fillStyle = '#f1f5f9';
       if (lm.x < 0) {
         ctx.textAlign = 'right';
-        ctx.fillText(lm.name, lx - 7, ly + 3);
+        ctx.fillText(lm.name, lx - 7, ly + (lm.id === 'shop_village' ? -3 : 3));
       } else {
         ctx.textAlign = 'left';
         ctx.fillText(lm.name, lx + 7, ly + 3);

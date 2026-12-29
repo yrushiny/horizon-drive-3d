@@ -4,8 +4,8 @@ const SAVE_KEY = 'horizon_drive_save_v1';
 
 export function createDefaultSaveState() {
   return {
-    credits: 125000,
-    ownedVehicles: ['gt_coupe'],
+    credits: 180000,
+    ownedVehicles: Object.keys(VEHICLE_SPECS),
     currentVehicleId: 'gt_coupe',
     vehicleMods: {
       gt_coupe: { ...DEFAULT_CUSTOMIZATION },
@@ -13,13 +13,14 @@ export function createDefaultSaveState() {
     vehicleStatus: {
       gt_coupe: { condition: 100, fuel: 1.0 },
     },
-    timeOfDay: 16.5, // Warm late afternoon golden hour
+    timeOfDay: 17.85, // Forza Horizon 6 golden-hour sunset
     weather: 'CLEAR',
     drivingMode: 'NORMAL',
     radioVolume: 0.65,
     radioMuted: false,
     radioTrackIndex: 0,
     graphicsQuality: '',
+    claimedScenics: [],
   };
 }
 
@@ -31,10 +32,8 @@ export function loadSaveState() {
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return fallback;
 
-    const owned = Array.isArray(parsed.ownedVehicles)
-      ? parsed.ownedVehicles.filter((id) => Boolean(VEHICLE_SPECS[id]))
-      : fallback.ownedVehicles;
-    if (!owned.includes('gt_coupe')) owned.unshift('gt_coupe');
+    const allIds = Object.keys(VEHICLE_SPECS);
+    const owned = allIds.slice(); // All SUVs & sports cars unlocked for instant switching!
 
     const currentVehicleId =
       typeof parsed.currentVehicleId === 'string' && owned.includes(parsed.currentVehicleId)
@@ -73,6 +72,7 @@ export function loadSaveState() {
       radioMuted: Boolean(parsed.radioMuted),
       radioTrackIndex: typeof parsed.radioTrackIndex === 'number' ? Math.max(0, Math.floor(parsed.radioTrackIndex)) : 0,
       graphicsQuality: ['HIGH', 'MEDIUM', 'LOW'].includes(parsed.graphicsQuality) ? parsed.graphicsQuality : '',
+      claimedScenics: Array.isArray(parsed.claimedScenics) ? parsed.claimedScenics.filter((x) => typeof x === 'string') : [],
     };
   } catch {
     return fallback;

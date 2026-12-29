@@ -36,7 +36,7 @@ export class LocationModal {
     this.mode = mode;
     this.isOpen = true;
     this.overlay?.classList.remove('hidden');
-    this.overlay?.classList.toggle('workshop-side', mode === 'workshop');
+    this.overlay?.classList.toggle('workshop-side', mode === 'workshop' || mode === 'dealership' || mode === 'exchange');
     this.render();
   }
 

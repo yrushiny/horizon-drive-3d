@@ -1,0 +1,74 @@
+{
+  "tracks": [
+    {
+      "filename": "505 - Arctic Monkeys.flac",
+      "ext": ".flac",
+      "mime": "audio/flac",
+      "size": 31071693,
+      "url": "./radio/505%20-%20Arctic%20Monkeys.flac"
+    },
+    {
+      "filename": "Aarzu (with Asim Azhar) - Asim Azhar, Noor, Khan, Madhurxo.flac",
+      "ext": ".flac",
+      "mime": "audio/flac",
+      "size": 21005837,
+      "url": "./radio/Aarzu%20(with%20Asim%20Azhar)%20-%20Asim%20Azhar%2C%20Noor%2C%20Khan%2C%20Madhurxo.flac"
+    },
+    {
+      "filename": "Aashiqana - Chaar Diwaari, Indian Ocean & gini.m4a",
+      "ext": ".m4a",
+      "mime": "audio/mp4",
+      "size": 4940532,
+      "url": "./radio/Aashiqana%20-%20Chaar%20Diwaari%2C%20Indian%20Ocean%20%26%20gini.m4a"
+    },
+    {
+      "filename": "Aathiram - Sushin Shyam, The Indian Choral Ensemble, Vaasi.flac",
+      "ext": ".flac",
+      "mime": "audio/flac",
+      "size": 23222630,
+      "url": "./radio/Aathiram%20-%20Sushin%20Shyam%2C%20The%20Indian%20Choral%20Ensemble%2C%20Vaasi.flac"
+    },
+    {
+      "filename": "Aeroplane - From Think Indie - Paal Dabba.flac",
+      "ext": ".flac",
+      "mime": "audio/flac",
+      "size": 59124373,
+      "url": "./radio/Aeroplane%20-%20From%20Think%20Indie%20-%20Paal%20Dabba.flac"
+    },
+    {
+      "filename": "Alfaaz - Hamza Malik, Zain Zohaib.flac",
+      "ext": ".flac",
+      "mime": "audio/flac",
+      "size": 37462822,
+      "url": "./radio/Alfaaz%20-%20Hamza%20Malik%2C%20Zain%20Zohaib.flac"
+    },
+    {
+      "filename": "Amsham - അംശം - Aksomaniac, M.H.R, Bhumi, Circle Tone.flac",
+      "ext": ".flac",
+      "mime": "audio/flac",
+      "size": 36607698,
+      "url": "./radio/Amsham%20-%20%E0%B4%85%E0%B4%82%E0%B4%B6%E0%B4%82%20-%20Aksomaniac%2C%20M.H.R%2C%20Bhumi%2C%20Circle%20Tone.flac"
+    },
+    {
+      "filename": "Around the World (La La La La La) - A Touch Of Class.flac",
+      "ext": ".flac",
+      "mime": "audio/flac",
+      "size": 48109300,
+      "url": "./radio/Around%20the%20World%20(La%20La%20La%20La%20La)%20-%20A%20Touch%20Of%20Class.flac"
+    },
+    {
+      "filename": "bargad - sufr, Arpit Bala, toorjo dey.flac",
+      "ext": ".flac",
+      "mime": "audio/flac",
+      "size": 63974754,
+      "url": "./radio/bargad%20-%20sufr%2C%20Arpit%20Bala%2C%20toorjo%20dey.flac"
+    },
+    {
+      "filename": "Can You Hear The Music - Ludwig Göransson.flac",
+      "ext": ".flac",
+      "mime": "audio/flac",
+      "size": 22555304,
+      "url": "./radio/Can%20You%20Hear%20The%20Music%20-%20Ludwig%20G%C3%B6ransson.flac"
+    }
+  ]
+}

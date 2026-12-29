@@ -1,94 +1,218 @@
-import { INTERSECTIONS } from './worldData.js';
+import { INTERSECTIONS, ROAD_PATHS, ROUNDABOUTS } from './worldData.js';
 
 /**
- * Directed road-node graph across the redesigned peninsula:
- * - Southern Harbor City grid (z: 300..620)
- * - Central Valley Highway, East Coastal Highway, West Stadium Expressway
- * - Sakura Village loop & Northern Alpine Touge foothills
+ * Legacy node table kept exported for compatibility while AI routing uses
+ * exact spline-sampled ROAD_PATHS polylines & roundabout rings below.
  */
 export const TRAFFIC_NODES = {
-  // Southern Coastal City 3x3 grid
   c_sw: { id: 'c_sw', x: -180, z: 620 },
   c_s0: { id: 'c_s0', x: 0, z: 620 },
   c_se: { id: 'c_se', x: 180, z: 620 },
-
   c_w0: { id: 'c_w0', x: -180, z: 460, lightId: 'int_c_w_mid' },
   c_00: { id: 'c_00', x: 0, z: 460, lightId: 'int_c_mid' },
   c_e0: { id: 'c_e0', x: 180, z: 460, lightId: 'int_c_e_mid' },
-
   c_nw: { id: 'c_nw', x: -180, z: 300 },
   c_n0: { id: 'c_n0', x: 0, z: 300, lightId: 'int_c_n0' },
   c_ne: { id: 'c_ne', x: 180, z: 300 },
-
-  // Central Valley Highway waypoints
-  hc_1: { id: 'hc_1', x: -25, z: -40 },
-  hc_2: { id: 'hc_2', x: 55, z: -430 },
-  foothill: { id: 'foothill', x: 20, z: -560 },
-
-  // East Coastal Highway waypoints
-  he_1: { id: 'he_1', x: 410, z: 30 },
-  he_2: { id: 'he_2', x: 435, z: -160 },
-  he_3: { id: 'he_3', x: 200, z: -475 },
-
-  // West Stadium Expressway waypoints
-  hw_1: { id: 'hw_1', x: -470, z: 50 },
-  hw_2: { id: 'hw_2', x: -495, z: -140 },
-  hw_3: { id: 'hw_3', x: -180, z: -470 },
-
-  // Sakura Village
-  v_0: { id: 'v_0', x: -240, z: -160 },
-  v_s: { id: 'v_s', x: -220, z: -60 },
-  v_n: { id: 'v_n', x: -225, z: -295 },
 };
 
-const ROAD_LINKS = [
-  // City E-W
-  ['c_sw', 'c_s0', 'city', 4],
-  ['c_s0', 'c_se', 'city', 4],
-  ['c_w0', 'c_00', 'city', 4],
-  ['c_00', 'c_e0', 'city', 4],
-  ['c_nw', 'c_n0', 'city', 2],
-  ['c_n0', 'c_ne', 'city', 2],
-
-  // City N-S
-  ['c_sw', 'c_w0', 'city', 2],
-  ['c_w0', 'c_nw', 'city', 2],
-  ['c_s0', 'c_00', 'city', 4],
-  ['c_00', 'c_n0', 'city', 4],
-  ['c_se', 'c_e0', 'city', 2],
-  ['c_e0', 'c_ne', 'city', 2],
-
-  // Central Highway
-  ['c_n0', 'hc_1', 'highway', 4],
-  ['hc_1', 'hc_2', 'highway', 4],
-  ['hc_2', 'foothill', 'highway', 4],
-
-  // East Coastal Highway
-  ['c_ne', 'he_1', 'highway', 4],
-  ['he_1', 'he_2', 'highway', 4],
-  ['he_2', 'he_3', 'highway', 4],
-  ['he_3', 'foothill', 'highway', 4],
-
-  // West Stadium Expressway
-  ['c_nw', 'hw_1', 'highway', 4],
-  ['hw_1', 'hw_2', 'highway', 4],
-  ['hw_2', 'hw_3', 'highway', 4],
-  ['hw_3', 'foothill', 'highway', 4],
-
-  // Sakura Village connections
-  ['hc_1', 'v_0', 'village', 2],
-  ['v_s', 'v_0', 'village', 2],
-  ['v_0', 'v_n', 'village', 2],
-  ['v_n', 'hw_3', 'village', 2],
-];
-
 export const TRAFFIC_ADJ = new Map();
-for (const key of Object.keys(TRAFFIC_NODES)) {
-  TRAFFIC_ADJ.set(key, []);
+
+function buildArcLengthTable(pts) {
+  const cum = new Float32Array(pts.length);
+  for (let i = 1; i < pts.length; i++) {
+    cum[i] = cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+  }
+  return { cum, totalLen: cum[pts.length - 1] || 0 };
 }
-for (const [a, b, roadType, lanes] of ROAD_LINKS) {
-  TRAFFIC_ADJ.get(a).push({ to: b, roadType, lanes });
-  TRAFFIC_ADJ.get(b).push({ to: a, roadType, lanes });
+
+function getRoadLayerY(layer) {
+  return layer === 4 ? 0.11 : layer === 3 ? 0.085 : layer === 2 ? 0.065 : layer === 1 ? 0.045 : 0.025;
+}
+
+const EXCLUDED_ROADS = new Set([
+  'horizon_circuit',
+  'circuit_access',
+  'dirt_east_peninsula',
+  'dirt_valley_timber',
+  'dirt_alpine_ridge',
+]);
+
+/**
+ * Exact spline-following traffic corridors built straight from ROAD_PATHS!
+ * Guarantees AI cars stay 100% on rendered asphalt, never cut across grass/forest,
+ * never drive through roundabout islands, and sit flush at exact roadY!
+ */
+export function buildTrafficRoutes() {
+  const routes = [];
+  const cityLoopIds = [];
+
+  for (const road of ROAD_PATHS) {
+    if (EXCLUDED_ROADS.has(road.id) || road.points.length < 2) continue;
+    const layerOff = getRoadLayerY(road.layer);
+    const pts = road.points.map((p) => ({
+      x: p.x,
+      z: p.z,
+      y: p.y + layerOff,
+      tx: p.tx,
+      tz: p.tz,
+    }));
+    const { cum, totalLen } = buildArcLengthTable(pts);
+    if (totalLen < 20) continue;
+
+    // Normalize tangents along exact chord directions for crisp lane offsets
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[Math.max(0, i - 1)];
+      const b = pts[Math.min(pts.length - 1, i + 1)];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const l = Math.hypot(dx, dz) || 1;
+      pts[i].tx = dx / l;
+      pts[i].tz = dz / l;
+    }
+
+    const r = {
+      id: road.id,
+      roadType: road.type,
+      design: road.design,
+      width: road.width,
+      lanes: road.lanes,
+      isRoundabout: false,
+      pts,
+      cum,
+      totalLen,
+    };
+    routes.push(r);
+    if (road.type === 'city' || road.type === 'highway') {
+      cityLoopIds.push(routes.length - 1);
+    }
+  }
+
+  // Add directed circular roundabout rings so AI traffic circles smoothly around monuments!
+  for (const rb of ROUNDABOUTS) {
+    const midR = (rb.innerR + rb.outerR) * 0.5;
+    const segs = 28;
+    const pts = [];
+    for (let i = 0; i <= segs; i++) {
+      // Counter-clockwise in XZ corresponds to right-hand drive around a rotary
+      const a = (i / segs) * Math.PI * 2;
+      const x = rb.x + Math.cos(a) * midR;
+      const z = rb.z - Math.sin(a) * midR;
+      const tx = -Math.sin(a);
+      const tz = -Math.cos(a);
+      pts.push({ x, z, y: rb.baseY + 0.088, tx, tz });
+    }
+    const { cum, totalLen } = buildArcLengthTable(pts);
+    routes.push({
+      id: `rb_ring_${rb.id}`,
+      roadType: 'city',
+      design: 'roundabout',
+      width: rb.width,
+      lanes: 2,
+      isRoundabout: true,
+      pts,
+      cum,
+      totalLen,
+    });
+  }
+
+  // Build spatial endpoint connectivity table so cars smoothly transfer between touching roads & rotaries
+  const routeById = new Map(routes.map((r, idx) => [r.id, idx]));
+  const connects = routes.map(() => ({ atStart: [], atEnd: [] }));
+
+  for (let i = 0; i < routes.length; i++) {
+    const ri = routes[i];
+    if (ri.isRoundabout) continue;
+    const pStart = ri.pts[0];
+    const pEnd = ri.pts[ri.pts.length - 1];
+
+    for (let j = 0; j < routes.length; j++) {
+      if (i === j) continue;
+      const rj = routes[j];
+      if (rj.isRoundabout) {
+        // Connect road end to roundabout ring if it terminates near outerR
+        const rb = ROUNDABOUTS.find((b) => rj.id === `rb_ring_${b.id}`);
+        if (!rb) continue;
+        if (Math.hypot(pEnd.x - rb.x, pEnd.z - rb.z) < rb.outerR + 8) {
+          connects[i].atEnd.push({ routeIdx: j, dir: 1, s: findClosestSOnRoute(rj, pEnd.x, pEnd.z) });
+          connects[j].atEnd.push({ routeIdx: i, dir: -1, s: ri.totalLen - 1.5 });
+        }
+        if (Math.hypot(pStart.x - rb.x, pStart.z - rb.z) < rb.outerR + 8) {
+          connects[i].atStart.push({ routeIdx: j, dir: 1, s: findClosestSOnRoute(rj, pStart.x, pStart.z) });
+          connects[j].atEnd.push({ routeIdx: i, dir: 1, s: 1.5 });
+        }
+        continue;
+      }
+
+      const qStart = rj.pts[0];
+      const qEnd = rj.pts[rj.pts.length - 1];
+      const thresh = 22;
+      if (Math.hypot(pEnd.x - qStart.x, pEnd.z - qStart.z) < thresh) {
+        connects[i].atEnd.push({ routeIdx: j, dir: 1, s: 2.0 });
+      }
+      if (Math.hypot(pEnd.x - qEnd.x, pEnd.z - qEnd.z) < thresh) {
+        connects[i].atEnd.push({ routeIdx: j, dir: -1, s: rj.totalLen - 2.0 });
+      }
+      if (Math.hypot(pStart.x - qStart.x, pStart.z - qStart.z) < thresh) {
+        connects[i].atStart.push({ routeIdx: j, dir: 1, s: 2.0 });
+      }
+      if (Math.hypot(pStart.x - qEnd.x, pStart.z - qEnd.z) < thresh) {
+        connects[i].atStart.push({ routeIdx: j, dir: -1, s: rj.totalLen - 2.0 });
+      }
+    }
+  }
+
+  return { routes, routeById, connects, cityLoopIds };
+}
+
+function findClosestSOnRoute(route, x, z) {
+  let bestD2 = Infinity;
+  let bestI = 0;
+  for (let i = 0; i < route.pts.length; i++) {
+    const dx = route.pts[i].x - x;
+    const dz = route.pts[i].z - z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      bestI = i;
+    }
+  }
+  return route.cum[bestI];
+}
+
+/**
+ * Sample exact position, elevation `y`, and unit tangent along a route polyline at arc-length `s`.
+ */
+export function sampleRouteAt(route, s, dir) {
+  const clampedS = Math.max(0, Math.min(route.totalLen, s));
+  const cum = route.cum;
+  const pts = route.pts;
+  let lo = 0;
+  let hi = cum.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (cum[mid] <= clampedS) lo = mid;
+    else hi = mid;
+  }
+  const segLen = Math.max(1e-4, cum[hi] - cum[lo]);
+  const t = (clampedS - cum[lo]) / segLen;
+  const a = pts[lo];
+  const b = pts[hi];
+
+  const txRaw = a.tx + (b.tx - a.tx) * t;
+  const tzRaw = a.tz + (b.tz - a.tz) * t;
+  const tLen = Math.hypot(txRaw, tzRaw) || 1;
+  const fx = (txRaw / tLen) * dir;
+  const fz = (tzRaw / tLen) * dir;
+  return {
+    x: a.x + (b.x - a.x) * t,
+    y: a.y + (b.y - a.y) * t,
+    z: a.z + (b.z - a.z) * t,
+    fx,
+    fz,
+    rx: -fz,
+    rz: fx,
+  };
 }
 
 export class TrafficLightController {
@@ -105,21 +229,23 @@ export class TrafficLightController {
         idx++;
       }
     }
+
+    // Cache lightId on each light mesh once (eliminates per-frame INTERSECTIONS.find!)
+    for (const tl of this.meshes) {
+      const inter = INTERSECTIONS.find(
+        (it) => it.hasLights && Math.abs(it.x - tl.x) < 1 && Math.abs(it.z - tl.z) < 1
+      );
+      tl._lightId = inter ? inter.id : null;
+    }
   }
 
   update(dt) {
     this.time += dt;
 
     for (const tl of this.meshes) {
-      const inter = INTERSECTIONS.find(
-        (it) => it.hasLights && Math.abs(it.x - tl.x) < 1 && Math.abs(it.z - tl.z) < 1
-      );
-      if (!inter) continue;
-
-      const iy = tl.lens.parent ? 0 : 0;
-      void iy;
+      if (!tl._lightId) continue;
       const baseY = tl.baseY ?? 0;
-      const state = this.getSignalForIntersection(inter.id, tl.axis);
+      const state = this.getSignalForIntersection(tl._lightId, tl.axis);
       if (state === 'green') {
         tl.lens.material = tl.greenMat;
         tl.lens.position.y = baseY + 4.95;
@@ -137,14 +263,14 @@ export class TrafficLightController {
     const offset = this.offsets.get(lightId) || 0;
     const t = (this.time + offset) % this.cycleDuration;
 
+    // 1.5s all-red clearance interval between NS & EW phases
     if (axis === 'NS') {
-      if (t < 7.0) return 'green';
-      if (t < 9.0) return 'amber';
-      return 'red';
-    } else {
-      if (t >= 9.0 && t < 16.0) return 'green';
-      if (t >= 16.0) return 'amber';
+      if (t < 6.0) return 'green';
+      if (t < 7.5) return 'amber';
       return 'red';
     }
+    if (t >= 9.0 && t < 15.0) return 'green';
+    if (t >= 15.0 && t < 16.5) return 'amber';
+    return 'red';
   }
 }

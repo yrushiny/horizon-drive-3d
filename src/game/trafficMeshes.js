@@ -11,10 +11,18 @@ const PAINT_PALETTE = [
   0x1e293b, // Obsidian
 ];
 
+const PAINT_MATS = PAINT_PALETTE.map(
+  (hex) =>
+    new THREE.MeshStandardMaterial({
+      color: hex,
+      metalness: 0.45,
+      roughness: 0.32,
+    })
+);
+
 const sharedMaterials = {
   glass: new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.3 }),
   tire: new THREE.MeshStandardMaterial({ color: 0x17191c, roughness: 0.85 }),
-  rim: new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.75, roughness: 0.25 }),
   darkTrim: new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.6 }),
   headlight: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xe0f2fe, emissiveIntensity: 1.5 }),
   cargoWhite: new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.65 }),
@@ -23,6 +31,31 @@ const sharedMaterials = {
   riderJacket: new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 }),
   helmet: new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25, metalness: 0.2 }),
 };
+
+function createContactShadowTexture() {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  const grad = ctx.createRadialGradient(32, 32, 6, 32, 32, 31);
+  grad.addColorStop(0, 'rgba(0, 0, 0, 0.62)');
+  grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.34)');
+  grad.addColorStop(1, 'rgba(0, 0, 0, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  return tex;
+}
+
+const sharedContactShadowMat = new THREE.MeshBasicMaterial({
+  map: createContactShadowTexture(),
+  transparent: true,
+  depthWrite: false,
+  polygonOffset: true,
+  polygonOffsetFactor: -3,
+  polygonOffsetUnits: -3,
+});
+const sharedContactShadowGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 
 const sharedGeos = {
   wheelCyl: new THREE.CylinderGeometry(0.34, 0.34, 0.24, 14).rotateZ(Math.PI / 2),
@@ -48,12 +81,7 @@ function addWheels(root, positions, geo) {
  */
 export function createTrafficVehicleMesh(type, colorIndex = 0) {
   const root = new THREE.Group();
-  const paintColor = PAINT_PALETTE[colorIndex % PAINT_PALETTE.length];
-  const paintMat = new THREE.MeshStandardMaterial({
-    color: paintColor,
-    metalness: 0.45,
-    roughness: 0.32,
-  });
+  const paintMat = PAINT_MATS[colorIndex % PAINT_MATS.length];
   const brakeMat = new THREE.MeshStandardMaterial({
     color: 0x7f1d1d,
     emissive: 0xff1f1f,
@@ -124,7 +152,7 @@ export function createTrafficVehicleMesh(type, colorIndex = 0) {
 
     wheels = addWheels(
       root,
-      [[-0.95, 0.42, -1.42], [0.95, 0.42, -1.42], [-0.95, 0.42, 1.42], [0.95, 0.42, 1.42]],
+      [[-0.95, 0.46, -1.42], [0.95, 0.46, -1.42], [-0.95, 0.46, 1.42], [0.95, 0.46, 1.42]],
       sharedGeos.truckWheelCyl
     );
     length = 4.65;
@@ -241,6 +269,12 @@ export function createTrafficVehicleMesh(type, colorIndex = 0) {
     halfHeight = 0.82;
     maxSpeedKmh = 62;
   }
+
+  // Vale-style radial contact shadow quad grounds every traffic vehicle onto asphalt!
+  const contactQuad = new THREE.Mesh(sharedContactShadowGeo, sharedContactShadowMat);
+  contactQuad.position.set(0, 0.035, 0);
+  contactQuad.scale.set(halfWidth * 2.55, 1, length * 1.18);
+  root.add(contactQuad);
 
   return {
     root,

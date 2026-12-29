@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getTerrainHeight } from './terrain.js';
+import { searchRoadSurface } from './worldData.js';
 
 export const INTERACTIVE_LOCATIONS = [
   {
@@ -47,8 +48,8 @@ export const INTERACTIVE_LOCATIONS = [
     type: 'exchange',
     name: 'Sakura Vehicle Exchange',
     actionLabel: 'Switch Owned Vehicles',
-    x: -215,
-    z: -130,
+    x: -520,
+    z: -360,
     radius: 12.0,
     color: 0x10b981,
   },
@@ -57,8 +58,8 @@ export const INTERACTIVE_LOCATIONS = [
     type: 'fuel',
     name: 'Valley Service Pump',
     actionLabel: 'Refuel & Quick Repair (Free)',
-    x: -195,
-    z: -205,
+    x: -460,
+    z: -460,
     radius: 11.5,
     color: 0x38bdf8,
   },
@@ -67,8 +68,8 @@ export const INTERACTIVE_LOCATIONS = [
     type: 'shop',
     name: 'Sakura Village Market',
     actionLabel: 'Visit Market · +500 CR & Repair',
-    x: -268,
-    z: -185,
+    x: -640,
+    z: -480,
     radius: 12.0,
     color: 0xeab308,
   },
@@ -77,10 +78,20 @@ export const INTERACTIVE_LOCATIONS = [
     type: 'scenic',
     name: 'Alpine Summit Overlook',
     actionLabel: 'Claim Scenic Viewpoint (+1,000 CR)',
-    x: 40,
-    z: -990,
+    x: 148,
+    z: -2008,
     radius: 14.0,
     color: 0xf8fafc,
+  },
+  {
+    id: 'circuit_paddock',
+    type: 'dealership',
+    name: 'Horizon Circuit Paddock',
+    actionLabel: 'Switch Cars / Buy SUVs & Supercars',
+    x: -315,
+    z: 460,
+    radius: 14.5,
+    color: 0xf43f5e,
   },
 ];
 
@@ -96,7 +107,9 @@ export class LocationManager {
     this._time = 0;
 
     for (const loc of INTERACTIVE_LOCATIONS) {
-      const y = getTerrainHeight(loc.x, loc.z) + 0.18;
+      const s = searchRoadSurface(loc.x, loc.z);
+      const roadTop = s.road && s.dist <= s.halfW + 3 ? s.roadY + 0.12 : -Infinity;
+      const y = Math.max(getTerrainHeight(loc.x, loc.z), roadTop) + 0.18;
 
       const ringGeo = new THREE.RingGeometry(loc.radius * 0.52, loc.radius * 0.60, 36);
       ringGeo.rotateX(-Math.PI / 2);
@@ -121,7 +134,23 @@ export class LocationManager {
       inner.position.set(loc.x, y - 0.02, loc.z);
       scene.add(inner);
 
-      this.beacons.push({ loc, ring, inner, ringMat });
+      // Tall translucent sky beacon pillar for high-visibility landmarks (dealerships, workshops, track paddock)
+      let pillarMat = null;
+      if (loc.type === 'dealership' || loc.type === 'workshop' || loc.type === 'exchange') {
+        const pillarGeo = new THREE.CylinderGeometry(0.65, 2.2, 34, 14, 1, true);
+        pillarMat = new THREE.MeshBasicMaterial({
+          color: loc.color,
+          transparent: true,
+          opacity: 0.22,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const pillar = new THREE.Mesh(pillarGeo, pillarMat);
+        pillar.position.set(loc.x, y + 17, loc.z);
+        scene.add(pillar);
+      }
+
+      this.beacons.push({ loc, ring, inner, ringMat, pillarMat });
     }
   }
 
@@ -132,6 +161,9 @@ export class LocationManager {
     for (const b of this.beacons) {
       const pulse = 0.62 + Math.sin(this._time * 3.2) * 0.22;
       b.ringMat.opacity = pulse;
+      if (b.pillarMat) {
+        b.pillarMat.opacity = 0.14 + Math.sin(this._time * 2.4) * 0.08;
+      }
 
       const dx = playerPos.x - b.loc.x;
       const dz = playerPos.z - b.loc.z;

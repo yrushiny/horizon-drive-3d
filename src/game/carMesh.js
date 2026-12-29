@@ -1,23 +1,122 @@
 import * as THREE from 'three';
 import { createCarbonFiberPBRMaps, createTireTreadPBRMaps } from './pbrTextures.js';
+import { buildFerrariGLBHierarchy, buildMintGLBHierarchy, loadCarGLB } from './gltfCarLoader.js';
+import { VEHICLE_SPECS } from './vehicleSpecs.js';
 
 /**
  * Creates a live-customizable 3D vehicle mesh supporting multiple vehicle silhouettes
  * ('gt_coupe' | 'drift_rx' | 'vipera_s8' | 'suv') and real-time workshop mods
  * (paint color, wheel design, spoiler style, body kit, and ride height).
  */
+function createContactShadowTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+
+  // Soft outer ambient occlusion ellipse
+  const outer = ctx.createRadialGradient(128, 256, 30, 128, 256, 238);
+  outer.addColorStop(0.0, 'rgba(0,0,0,0.88)');
+  outer.addColorStop(0.45, 'rgba(0,0,0,0.58)');
+  outer.addColorStop(0.75, 'rgba(0,0,0,0.20)');
+  outer.addColorStop(1.0, 'rgba(0,0,0,0)');
+  ctx.save();
+  ctx.scale(0.56, 1.0);
+  ctx.fillStyle = outer;
+  ctx.fillRect(0, 0, 512, 512);
+  ctx.restore();
+
+  // Deeper AO directly underneath each of the 4 wheel contact patches
+  const drawTireAO = (cx, cy) => {
+    const tg = ctx.createRadialGradient(cx, cy, 4, cx, cy, 46);
+    tg.addColorStop(0.0, 'rgba(0,0,0,0.92)');
+    tg.addColorStop(0.55, 'rgba(0,0,0,0.45)');
+    tg.addColorStop(1.0, 'rgba(0,0,0,0)');
+    ctx.fillStyle = tg;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 46, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  drawTireAO(62, 128);
+  drawTireAO(194, 128);
+  drawTireAO(62, 384);
+  drawTireAO(194, 384);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createLicensePlateTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 96;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#e8edf4';
+  ctx.fillRect(0, 0, 256, 96);
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(4, 4, 248, 88);
+  ctx.fillStyle = '#1d4ed8';
+  ctx.fillRect(8, 8, 240, 20);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 13px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('HORIZON · JP', 128, 23);
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 42px monospace';
+  ctx.fillText('H-06 GT', 128, 72);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export function createSportsCarMesh(vehicleId = 'gt_coupe', mods = {}) {
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
 
+  // Grounded soft ambient-occlusion contact shadow decal hugging the ground beneath chassis
+  const contactShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.85, 5.45).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({
+      map: createContactShadowTexture(),
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    })
+  );
+  contactShadow.position.y = 0.035;
+  root.add(contactShadow);
+
   const paintMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(mods.paintColor || '#d9301c'),
-    metalness: 0.72,
-    roughness: 0.20,
+    color: new THREE.Color(mods.paintColor || '#c81d18'),
+    metalness: 0.88,
+    roughness: 0.12,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.05,
-    envMapIntensity: 1.25,
+    clearcoatRoughness: 0.025,
+    envMapIntensity: 2.15,
+  });
+
+  const glossBlackMat = new THREE.MeshPhysicalMaterial({
+    color: 0x0b0e14,
+    metalness: 0.35,
+    roughness: 0.12,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
+    envMapIntensity: 1.6,
+  });
+
+  const plateMat = new THREE.MeshStandardMaterial({
+    map: createLicensePlateTexture(),
+    emissive: 0xdbeafe,
+    emissiveIntensity: 0.16,
+    roughness: 0.35,
+    metalness: 0.1,
   });
 
   const carbonMaps = createCarbonFiberPBRMaps(4);
@@ -80,10 +179,17 @@ export function createSportsCarMesh(vehicleId = 'gt_coupe', mods = {}) {
   });
 
   const tailLightMat = new THREE.MeshStandardMaterial({
-    color: 0x6b0b0b,
-    emissive: 0xff1e10,
-    emissiveIntensity: 1.1,
-    roughness: 0.2,
+    color: 0x700a0a,
+    emissive: 0xff1810,
+    emissiveIntensity: 1.95,
+    roughness: 0.15,
+  });
+
+  const brakeBarMat = new THREE.MeshStandardMaterial({
+    color: 0x550808,
+    emissive: 0xff2218,
+    emissiveIntensity: 1.25,
+    roughness: 0.18,
   });
 
   const wheels = [];
@@ -154,16 +260,17 @@ export function createSportsCarMesh(vehicleId = 'gt_coupe', mods = {}) {
     chassisMesh.receiveShadow = true;
     bodyGroup.add(chassisMesh);
 
-    // --- Cabin Greenhouse (translucent canopy + cockpit dash & live steering wheel) ---
+    // --- Cabin Greenhouse (smoked reflective exterior glass + sleek rear fastback panel) ---
     const cabinGlassMat = new THREE.MeshPhysicalMaterial({
-      color: 0x0f1622,
-      metalness: 0.1,
+      color: 0x0a1019,
+      metalness: 0.45,
       roughness: 0.04,
       transparent: true,
-      opacity: 0.38,
+      opacity: 0.90,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.03,
-      side: THREE.DoubleSide,
+      clearcoatRoughness: 0.02,
+      envMapIntensity: 2.1,
+      side: THREE.FrontSide,
     });
 
     const cabinShape = new THREE.Shape();
@@ -213,14 +320,38 @@ export function createSportsCarMesh(vehicleId = 'gt_coupe', mods = {}) {
     steeringWheel.add(rimTorus, spokeBar);
     bodyGroup.add(steeringWheel);
 
-    // Roof cap
+    // Roof cap & sleek smoked rear fastback glass (facing aft only so COCKPIT view stays 100% clear)
     const roofCap = new THREE.Mesh(
-      new THREE.BoxGeometry(isSuv ? 1.64 : 1.42, 0.06, isSuv ? 2.18 : 0.92),
+      new THREE.BoxGeometry(isSuv ? 1.64 : 1.48, 0.07, isSuv ? 2.22 : 1.02),
       paintMat
     );
     roofCap.position.set(0, isSuv ? 1.72 : isVipera ? 1.24 : 1.34, isSuv ? 0.52 : -0.02);
     roofCap.castShadow = true;
     bodyGroup.add(roofCap);
+
+    // Sculpted sloped rear window glass + C-pillar trims (flush to exact extruded fastback slope!)
+    const rearGlassH = isSuv ? 0.64 : isVipera ? 0.78 : 0.79;
+    const rearGlassY = isSuv ? 1.36 : isVipera ? 0.99 : 1.08;
+    const rearGlassZ = isSuv ? 1.88 : isVipera ? 0.84 : 0.88;
+    const rearGlassRotX = isSuv ? -0.38 : isVipera ? -1.05 : -1.01;
+    const rearGlass = new THREE.Mesh(
+      new THREE.BoxGeometry(isSuv ? 1.56 : 1.36, rearGlassH, 0.05),
+      glossBlackMat
+    );
+    rearGlass.position.set(0, rearGlassY, rearGlassZ);
+    rearGlass.rotation.x = rearGlassRotX;
+    bodyGroup.add(rearGlass);
+
+    for (const side of [-1, 1]) {
+      const cPillar = new THREE.Mesh(
+        new THREE.BoxGeometry(0.11, rearGlassH + 0.04, 0.09),
+        paintMat
+      );
+      cPillar.position.set(side * (isSuv ? 0.82 : 0.72), rearGlassY, rearGlassZ);
+      cPillar.rotation.x = rearGlassRotX;
+      cPillar.castShadow = true;
+      bodyGroup.add(cPillar);
+    }
 
     // --- Front Splitter & Body Kit Flared Skirts ---
     const splitterW = (isSuv ? 2.08 : 2.04) + (isWide ? 0.22 : 0);
@@ -266,16 +397,62 @@ export function createSportsCarMesh(vehicleId = 'gt_coupe', mods = {}) {
       bodyGroup.add(mirrorCap);
     }
 
-    // --- Rear Diffuser & Quad Exhausts ---
-    const diffuser = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.24, 0.18), carbonMat);
-    diffuser.position.set(0, isSuv ? 0.42 : 0.30, 2.24);
+    // --- Rear Diffuser, Sculpted Strakes, Rear Haunches & Quad Exhausts ---
+    const rearPanel = new THREE.Mesh(
+      new THREE.BoxGeometry(chassisWidth - 0.08, isSuv ? 0.36 : 0.28, 0.12),
+      glossBlackMat
+    );
+    rearPanel.position.set(0, isSuv ? 0.90 : 0.68, 2.25);
+    bodyGroup.add(rearPanel);
+
+    // Sculpted wide rear fender haunches for athletic supercar stance
+    if (!isSuv) {
+      for (const side of [-1, 1]) {
+        const haunch = new THREE.Mesh(
+          new THREE.BoxGeometry(0.28, 0.32, 1.55),
+          paintMat
+        );
+        haunch.position.set(side * (chassisWidth * 0.46), 0.72, 1.25);
+        haunch.rotation.z = side * -0.14;
+        haunch.castShadow = true;
+        bodyGroup.add(haunch);
+      }
+    }
+
+    // Shark-fin roof antenna & high-mount 3rd brake LED bar
+    const sharkFin = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.10, 0.22), glossBlackMat);
+    sharkFin.position.set(0, isSuv ? 1.79 : isVipera ? 1.31 : 1.41, isSuv ? 1.3 : 0.28);
+    sharkFin.rotation.x = -0.25;
+    bodyGroup.add(sharkFin);
+
+    const chmsl = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.03, 0.05), brakeBarMat);
+    chmsl.position.set(0, isSuv ? 1.69 : isVipera ? 1.23 : 1.33, isSuv ? 1.62 : 0.46);
+    bodyGroup.add(chmsl);
+
+    // Recessed license plate & subtle glowing plate frame
+    const plateMesh = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.19, 0.04), plateMat);
+    plateMesh.position.set(0, isSuv ? 0.66 : 0.50, 2.29);
+    bodyGroup.add(plateMesh);
+
+    const diffuser = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.24, 0.20), carbonMat);
+    diffuser.position.set(0, isSuv ? 0.40 : 0.28, 2.25);
     bodyGroup.add(diffuser);
 
-    const exhaustGeo = new THREE.CylinderGeometry(0.065, 0.065, 0.18, 12).rotateX(Math.PI / 2);
+    // Diffuser vertical aero strakes
+    for (const fx of [-0.68, -0.22, 0.0, 0.22, 0.68]) {
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.20, 0.26), glossBlackMat);
+      fin.position.set(fx, isSuv ? 0.36 : 0.25, 2.28);
+      bodyGroup.add(fin);
+    }
+
+    const exhaustGeo = new THREE.CylinderGeometry(0.068, 0.068, 0.22, 14).rotateX(Math.PI / 2);
+    const exhaustInnerGeo = new THREE.CylinderGeometry(0.052, 0.052, 0.23, 12).rotateX(Math.PI / 2);
     for (const x of [-0.56, -0.38, 0.38, 0.56]) {
       const tip = new THREE.Mesh(exhaustGeo, chromeMat);
-      tip.position.set(x, isSuv ? 0.40 : 0.29, 2.30);
-      bodyGroup.add(tip);
+      tip.position.set(x, isSuv ? 0.40 : 0.29, 2.31);
+      const bore = new THREE.Mesh(exhaustInnerGeo, glossBlackMat);
+      bore.position.set(x, isSuv ? 0.40 : 0.29, 2.315);
+      bodyGroup.add(tip, bore);
     }
 
     // --- Spoiler Variants ('stock' | 'carbon_gt' | 'ducktail' | 'none') ---
@@ -333,9 +510,18 @@ export function createSportsCarMesh(vehicleId = 'gt_coupe', mods = {}) {
       headlightSpots.push(spot);
     }
 
-    const tailBar = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.08, 0.08), tailLightMat);
-    tailBar.position.set(0, isSuv ? 0.92 : 0.72, 2.27);
-    bodyGroup.add(tailBar);
+    // Sculpted multi-element ruby LED taillights & center blade
+    const tailY = isSuv ? 0.90 : 0.69;
+    const centerBlade = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.028, 0.06), tailLightMat);
+    centerBlade.position.set(0, tailY, 2.32);
+    bodyGroup.add(centerBlade);
+    for (const side of [-1, 1]) {
+      const outerPod = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.095, 0.07), tailLightMat);
+      outerPod.position.set(side * 0.72, tailY, 2.31);
+      const innerPod = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.075, 0.07), tailLightMat);
+      innerPod.position.set(side * 0.44, tailY, 2.315);
+      bodyGroup.add(outerPod, innerPod);
+    }
 
     if (isVipera || isRx) {
       const stripe = new THREE.Mesh(
@@ -424,15 +610,70 @@ export function createSportsCarMesh(vehicleId = 'gt_coupe', mods = {}) {
     }
   };
 
+  let activeGlbRequest = 0;
+  let readyPromise = Promise.resolve();
+
   const applyCustomization = (id, curMods) => {
+    const reqId = ++activeGlbRequest;
+    const spec = VEHICLE_SPECS[id] || VEHICLE_SPECS.gt_coupe;
     buildBody(id, curMods);
     buildWheels(id, curMods);
+
+    if (spec.glbUrl) {
+      readyPromise = loadCarGLB(spec.glbUrl)
+        .then((gltfScene) => {
+          if (reqId !== activeGlbRequest) return;
+          const built =
+            spec.glbKind === 'ferrari'
+              ? buildFerrariGLBHierarchy({
+                  gltfScene,
+                  paintMat,
+                  carbonMat,
+                  chromeMat,
+                  alloyMat,
+                  headlightMat,
+                  tailLightMat,
+                  caliperMat,
+                  mods: curMods,
+                  id,
+                })
+              : buildMintGLBHierarchy({
+                  gltfScene,
+                  spec,
+                });
+
+          clearGroup(bodyGroup);
+          bodyGroup.add(built.glbBody);
+
+          for (const w of wheels) {
+            root.remove(w.pivot);
+          }
+          wheels.length = 0;
+          for (const w of built.wheels) {
+            root.add(w.pivot);
+            wheels.push(w);
+          }
+
+          steeringWheel = built.steeringWheel;
+          headlightSpots = built.headlightSpots;
+          wheelRadius = built.wheelRadius;
+          setHeadlights(headlightMat.emissiveIntensity > 2.0);
+        })
+        .catch(() => {
+          // Gracefully keep procedural fallback mesh if GLB fails to load
+        });
+    } else {
+      readyPromise = Promise.resolve();
+    }
   };
 
   const setHeadlights = (enabled) => {
-    headlightMat.emissiveIntensity = enabled ? 3.8 : 1.5;
+    headlightMat.emissiveIntensity = enabled ? 3.2 : 1.3;
+    tailLightMat.emissiveIntensity = enabled ? 2.55 : 1.25;
+    brakeBarMat.emissiveIntensity = enabled ? 1.85 : 0.6;
+    plateMat.emissiveIntensity = enabled ? 0.45 : 0.06;
     for (const spot of headlightSpots) {
-      spot.intensity = enabled ? 42 : 0;
+      spot.intensity = enabled ? 28 : 0;
     }
   };
 
@@ -443,6 +684,9 @@ export function createSportsCarMesh(vehicleId = 'gt_coupe', mods = {}) {
     bodyGroup,
     wheels,
     tailLightMat,
+    get ready() {
+      return readyPromise;
+    },
     get steeringWheel() {
       return steeringWheel;
     },

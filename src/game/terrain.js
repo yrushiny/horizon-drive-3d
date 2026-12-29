@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ROAD_PATHS, SEA_LEVEL, WORLD_BOUNDS } from './worldData.js';
+import { SEA_LEVEL, TERRAIN_MAX_BLEND_OUT, WORLD_BOUNDS, searchRoadSurface } from './worldData.js';
 import { applyWorldMacroVariation, createGroundPBRMaps } from './pbrTextures.js';
 
 function clamp01(v) {
@@ -11,7 +11,6 @@ function smoothstep(e0, e1, x) {
   return t * t * (3 - 2 * t);
 }
 
-// Fast 2D value noise for deterministic mountain ridges & terrain displacement
 function hash2(ix, iz) {
   const n = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453123;
   return n - Math.floor(n);
@@ -45,228 +44,190 @@ function ridgedFbm(x, z) {
   return sum;
 }
 
-// --- Precomputed O(1) Road Corridor Lookup Grid ---
-const GRID_W = 240;
-const GRID_H = 220;
 const GRID_MIN_X = WORLD_BOUNDS.minX;
 const GRID_SPAN_X = WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX;
 const GRID_MIN_Z = WORLD_BOUNDS.minZ;
 const GRID_SPAN_Z = WORLD_BOUNDS.maxZ - WORLD_BOUNDS.minZ;
 
-const roadDistGrid = new Float32Array(GRID_W * GRID_H);
-const roadHalfWidthGrid = new Float32Array(GRID_W * GRID_H);
-const roadGradeYGrid = new Float32Array(GRID_W * GRID_H);
-let gridsBuilt = false;
-
 function computeNaturalElevation(x, z) {
-  // 1. Peninsula / Coastline shape matching images.jpg:
-  // East bay & South harbor ocean cutout
-  const eastCoastLine = 465 + Math.sin(z * 0.008) * 85 + Math.cos(z * 0.022) * 38;
-  const eastBayMask = smoothstep(eastCoastLine - 55, eastCoastLine + 65, x);
+  // Peninsula coastline matching images.jpg
+  const eastCoastLine = 940 + Math.sin(z * 0.0042) * 140 + Math.cos(z * 0.011) * 65;
+  const eastBayMask = smoothstep(eastCoastLine - 80, eastCoastLine + 110, x);
 
-  const southCoastLine = 655 + Math.sin(x * 0.01) * 45;
-  const southSeaMask = smoothstep(southCoastLine - 45, southCoastLine + 55, z);
+  const southCoastLine = 940 + Math.sin(x * 0.005) * 95;
+  const southSeaMask = smoothstep(southCoastLine - 70, southCoastLine + 100, z);
 
-  // Harbor Pier landmass protruding into the southern bay
-  const onPier = (1 - smoothstep(115, 148, Math.abs(x - 50))) * (1 - smoothstep(745, 780, z)) * smoothstep(630, 660, z);
+  const onPier =
+    (1 - smoothstep(140, 210, Math.abs(x - 160))) *
+    (1 - smoothstep(900, 960, z)) *
+    smoothstep(630, 690, z);
 
-  // Southeast Island around (555, 225)
-  const islandDist = Math.hypot((x - 555) / 115, (z - 220) / 125);
-  const islandMask = 1 - smoothstep(0.75, 1.15, islandDist);
+  const islandDist = Math.hypot((x - 1580) / 310, (z - 420) / 290);
+  const islandMask = 1 - smoothstep(0.76, 1.15, islandDist);
 
-  // Central Valley Lake around (175, -110)
-  const lakeDist = Math.hypot((x - 175) / 88, (z + 110) / 72);
+  const lakeDist = Math.hypot((x - 380) / 145, (z + 260) / 115);
   const lakeMask = 1 - smoothstep(0.65, 1.05, lakeDist);
 
-  // City flat coastal terrace (z: +240..+645, |x| < 250)
-  const cityMask = (1 - smoothstep(235, 310, Math.abs(x))) * smoothstep(200, 260, z) * (1 - smoothstep(625, 675, z));
+  const cityMask =
+    (1 - smoothstep(320, 420, Math.abs(x))) *
+    smoothstep(180, 250, z) *
+    (1 - smoothstep(660, 740, z));
 
-  // Alpine northern mountains (z < -470) & western forested ridges (x < -530)
-  const northMtnMask = smoothstep(-450, -820, z);
-  const westRidgeMask = smoothstep(-510, -760, -x) * (1 - smoothstep(280, 560, z));
+  const circuitMask =
+    smoothstep(-760, -680, x) *
+    (1 - smoothstep(-300, -250, x)) *
+    smoothstep(245, 295, z) *
+    (1 - smoothstep(595, 645, z));
 
-  const mtnRidge = ridgedFbm(x * 0.0032 + 4.1, z * 0.0032 + 2.7);
-  const valleyRoll = (noise2(x * 0.0045 + 10, z * 0.0045 + 10) - 0.35) * 14;
+  // Giant Northern Alpine Mountain Range + Iconic Snow-Capped Mt. Horizon Peak (Fuji-inspired!)
+  const northMtnMask = smoothstep(-980, -1820, z);
+  const westRidgeMask = smoothstep(-1420, -1980, x) * (1 - smoothstep(450, 820, z));
 
-  let h = 2.4 + Math.max(-0.5, valleyRoll) * (1 - cityMask);
-  h += northMtnMask * (18 + mtnRidge * 112);
-  h += westRidgeMask * (12 + mtnRidge * 52);
+  const mtnRidge = ridgedFbm(x * 0.0018 + 4.1, z * 0.0018 + 2.7);
+  const valleyRoll = (noise2(x * 0.0024 + 10, z * 0.0024 + 10) - 0.35) * 18;
 
-  // Flatten city cleanly at +1.8m
-  h = THREE.MathUtils.lerp(h, 1.8, cityMask);
+  // Majestic symmetrical snow-capped volcanic peak visible straight north from Sakura Avenue!
+  const fujiDist = Math.hypot((x - 120) / 480, (z + 2150) / 460);
+  const fujiCone = Math.max(0, 1 - fujiDist);
+  const fujiPeak = Math.pow(fujiCone, 1.6) * 215;
 
-  // Apply water basins (ocean + bay + valley lake), keeping pier & island raised
+  let h = 2.6 + Math.max(-0.5, valleyRoll) * (1 - Math.max(cityMask, circuitMask));
+  h += northMtnMask * (24 + mtnRidge * 128) + fujiPeak;
+  h += westRidgeMask * (18 + mtnRidge * 72) * (1 - circuitMask);
+
+  // Flatten city & Horizon Circuit cleanly at +1.8m
+  h = THREE.MathUtils.lerp(h, 1.8, Math.max(cityMask, circuitMask));
+
+  // Water basins
   const oceanFactor = Math.max(eastBayMask * (1 - islandMask), southSeaMask * (1 - onPier));
-  h = THREE.MathUtils.lerp(h, -6.5, oceanFactor);
-  h = THREE.MathUtils.lerp(h, 1.8, onPier * 0.9);
-  h = THREE.MathUtils.lerp(h, 2.2 + mtnRidge * 10, islandMask);
-  h = THREE.MathUtils.lerp(h, -4.8, lakeMask);
+  h = THREE.MathUtils.lerp(h, -7.5, oceanFactor);
+  h = THREE.MathUtils.lerp(h, 1.8, onPier * 0.92);
+  h = THREE.MathUtils.lerp(h, 2.4 + mtnRidge * 18, islandMask);
+  h = THREE.MathUtils.lerp(h, -5.0, lakeMask);
 
   return h;
 }
 
-function buildRoadLookupGrids() {
-  if (gridsBuilt) return;
-  gridsBuilt = true;
-
-  for (let gz = 0; gz < GRID_H; gz++) {
-    const wz = GRID_MIN_Z + (gz / (GRID_H - 1)) * GRID_SPAN_Z;
-    for (let gx = 0; gx < GRID_W; gx++) {
-      const wx = GRID_MIN_X + (gx / (GRID_W - 1)) * GRID_SPAN_X;
-      let minDist = Infinity;
-      let hw = 9;
-      let targetRoadY = 1.8;
-
-      for (const road of ROAD_PATHS) {
-        const pts = road.points;
-        for (let i = 0; i < pts.length - 1; i++) {
-          const a = pts[i];
-          const b = pts[i + 1];
-          const vx = b.x - a.x;
-          const vz = b.z - a.z;
-          const lenSq = vx * vx + vz * vz;
-          const t = lenSq > 0.0001 ? Math.max(0, Math.min(1, ((wx - a.x) * vx + (wz - a.z) * vz) / lenSq)) : 0;
-          const px = a.x + vx * t;
-          const pz = a.z + vz * t;
-          const d = Math.hypot(wx - px, wz - pz);
-          if (d < minDist) {
-            minDist = d;
-            hw = road.width * 0.5;
-            // Compute gentle drivable road elevation (never underwater, carved cleanly into mountains)
-            if (road.id === 'se_island_bridge' || road.id === 'harbor_pier_road') {
-              targetRoadY = 2.4;
-            } else if (pz > 230) {
-              targetRoadY = 1.8;
-            } else if (pz < -560) {
-              // Mountain touge climbs smoothly up to ~52m at Summit (40, -990)
-              const climb = smoothstep(-560, -990, pz) * 44.0;
-              const hillUndul = Math.sin(px * 0.008) * 3.0;
-              targetRoadY = 8.5 + climb + hillUndul;
-            } else {
-              // Central/Coastal/West highways roll smoothly across valleys
-              const ramp = smoothstep(230, -560, pz) * 6.5;
-              const wave = Math.sin(pz * 0.014) * 3.8 + Math.cos(px * 0.012) * 2.2;
-              targetRoadY = Math.max(2.0, 2.2 + ramp + wave);
-            }
-          }
-        }
-      }
-
-      const idx = gz * GRID_W + gx;
-      roadDistGrid[idx] = minDist;
-      roadHalfWidthGrid[idx] = hw;
-      roadGradeYGrid[idx] = targetRoadY;
-    }
-  }
-}
-
-function sampleRoadGrid(x, z) {
-  buildRoadLookupGrids();
-  const u = clamp01((x - GRID_MIN_X) / GRID_SPAN_X) * (GRID_W - 1);
-  const v = clamp01((z - GRID_MIN_Z) / GRID_SPAN_Z) * (GRID_H - 1);
-  const ix = Math.min(GRID_W - 2, Math.floor(u));
-  const iz = Math.min(GRID_H - 2, Math.floor(v));
-  const fx = u - ix;
-  const fz = v - iz;
-
-  const i00 = iz * GRID_W + ix;
-  const i10 = i00 + 1;
-  const i01 = i00 + GRID_W;
-  const i11 = i01 + 1;
-
-  const bilerp = (arr) =>
-    arr[i00] * (1 - fx) * (1 - fz) +
-    arr[i10] * fx * (1 - fz) +
-    arr[i01] * (1 - fx) * fz +
-    arr[i11] * fx * fz;
-
-  return {
-    dist: bilerp(roadDistGrid),
-    halfW: bilerp(roadHalfWidthGrid),
-    roadY: bilerp(roadGradeYGrid),
-  };
-}
-
 /**
- * Exact O(1) terrain elevation query used by chunked terrain, Rapier physics,
- * curved roads, vegetation, buildings, and traffic AI.
+ * Exact O(1) terrain elevation query using Vale-style exact road segment lookup!
+ * On steep mountain/touge roads, carves a wide flat recessed bench (`halfW + 17m`,
+ * recessed `-0.55m` below asphalt) so NO coarse terrain triangle edge can ever
+ * slice diagonally up onto the road surface!
  */
 export function getTerrainHeight(x, z) {
   const natY = computeNaturalElevation(x, z);
-  const { dist, halfW, roadY } = sampleRoadGrid(x, z);
+  const s = searchRoadSurface(x, z);
+  const isMountainRoad =
+    s.road &&
+    (s.road.design === 'touge' ||
+      s.road.id === 'dirt_alpine_ridge' ||
+      s.road.id === 'dirt_valley_timber' ||
+      s.roadY > 8.5 ||
+      z < -950);
 
-  // Smooth road grading shoulder transition (cleanly recessed 0.08m under tarmac so grass never pokes through crests)
-  const flatten = 1 - smoothstep(halfW + 4.5, halfW + 22.0, dist);
-  let y = THREE.MathUtils.lerp(natY, roadY - 0.08, flatten);
+  const flatMargin = isMountainRoad ? 17.5 : 4.5;
+  const blendOut = isMountainRoad ? Math.min(70.0, TERRAIN_MAX_BLEND_OUT) : 42.0;
+  const recess = isMountainRoad ? 0.55 : 0.16;
 
-  // Selective micro-displacement outside paved roads (rocky ridges, sandy ripples, uneven turf)
-  if (flatten < 0.85 && y > SEA_LEVEL + 0.5) {
-    const dispAmp = y > 35 ? 1.8 : 0.45;
-    const micro = (noise2(x * 0.09, z * 0.09) - 0.5) * dispAmp;
-    y += micro * (1 - flatten);
+  if (s.dist > s.halfW + blendOut) {
+    if (natY > SEA_LEVEL + 0.6) {
+      const dispAmp = natY > 45 ? 1.8 : 0.42;
+      return natY + (noise2(x * 0.055, z * 0.055) - 0.5) * dispAmp;
+    }
+    return natY;
   }
 
-  return y;
+  // Directly under carriageway + wide cut-bench: 100% flat recessed shelf below asphalt!
+  if (s.dist <= s.halfW + flatMargin) {
+    return s.roadY - recess;
+  }
+
+  // Smooth natural embankment/cut slope out into surrounding ridge or valley
+  const t = smoothstep(s.halfW + flatMargin, s.halfW + blendOut, s.dist);
+  const ditch = isMountainRoad
+    ? 0
+    : -0.22 * smoothstep(s.halfW + flatMargin, s.halfW + flatMargin + 4.5, s.dist) * (1 - smoothstep(s.halfW + flatMargin + 4.5, s.halfW + flatMargin + 15, s.dist));
+  return THREE.MathUtils.lerp(s.roadY - recess, natY, t) + ditch;
 }
 
-/**
- * Returns biome tag for procedural vegetation & surface coloring.
- */
 export function getBiomeAt(x, z, y = getTerrainHeight(x, z)) {
   if (y < SEA_LEVEL + 0.2) return 'ocean';
-  if (y < SEA_LEVEL + 2.6 && (x > 330 || z > 620)) return 'beach';
-  if (y > 68) return 'snow';
-  if (y > 38) return 'alpine_rock';
-  if (z > 240 && Math.abs(x) < 250) return 'city';
-  if (z < -470 || x < -500) return 'forest';
+  if (y < SEA_LEVEL + 3.0 && (x > 760 || z > 840)) return 'beach';
+  if (y > 98) return 'snow';
+  if (y > 52) return 'alpine_rock';
+  if (z > 220 && Math.abs(x) < 340) return 'city';
+  if (x < -270 && x > -710 && z > 260 && z < 630) return 'city';
+  if (z < -960 || x < -1280) return 'forest';
   return 'valley';
 }
 
 function getTerrainSlopeApprox(x, z) {
-  const hL = getTerrainHeight(x - 3, z);
-  const hR = getTerrainHeight(x + 3, z);
-  const hU = getTerrainHeight(x, z - 3);
-  const hD = getTerrainHeight(x, z + 3);
-  return Math.hypot(hR - hL, hD - hU) / 6;
+  const hL = getTerrainHeight(x - 4, z);
+  const hR = getTerrainHeight(x + 4, z);
+  const hU = getTerrainHeight(x, z - 4);
+  const hD = getTerrainHeight(x, z + 4);
+  return Math.hypot(hR - hL, hD - hU) / 8;
 }
 
 /**
- * Chunked LOD Terrain + Rapier physics collider system.
- * Splits the world into 12x11 chunks so high-detail displacement renders
- * near the player while distant mountain chunks use lighter LOD geometry.
+ * 16 × 16 Chunked LOD Terrain + Rapier physics collider system across 23.04 km².
+ * Uses Vale-inspired forest floor, olive-gold meadow, granite cliff, and Mt. Horizon snow coloring!
  */
 export class ChunkedTerrainManager {
   constructor(scene, RAPIER, world, staticBody, maxAnisotropy) {
     this.scene = scene;
     this.chunks = [];
 
-    buildRoadLookupGrids();
-
-    const grassMaps = createGroundPBRMaps('grass', 8, 8, maxAnisotropy);
+    const grassMaps = createGroundPBRMaps('grass', 10, 10, maxAnisotropy);
+    this.canopyUniform = { value: null };
+    this.hasCanopyUniform = { value: 0.0 };
     this.terrainMat = new THREE.MeshStandardMaterial({
       map: grassMaps.map,
       normalMap: grassMaps.normalMap,
-      normalScale: new THREE.Vector2(0.95, 0.95),
+      normalScale: new THREE.Vector2(0.85, 0.85),
       roughnessMap: grassMaps.roughnessMap,
       aoMap: grassMaps.aoMap,
-      aoMapIntensity: 0.65,
+      aoMapIntensity: 0.62,
       vertexColors: true,
-      roughness: 0.92,
+      roughness: 0.94,
       metalness: 0.0,
     });
-    applyWorldMacroVariation(this.terrainMat, 0.018, 0.14);
+    // Combined world-space macro breakup + Vale-inspired baked Canopy AO field!
+    this.terrainMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uCanopyAO = this.canopyUniform;
+      shader.uniforms.uHasCanopyAO = this.hasCanopyUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\nvarying vec3 vTerWPos;`)
+        .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>\nvTerWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\nvarying vec3 vTerWPos;\nuniform sampler2D uCanopyAO;\nuniform float uHasCanopyAO;`)
+        .replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+           float m1 = sin(vTerWPos.x * 0.011) * cos(vTerWPos.z * 0.01287);
+           float m2 = sin((vTerWPos.x + vTerWPos.z) * 0.00473);
+           diffuseColor.rgb *= (1.0 + (m1 * 0.6 + m2 * 0.4) * 0.16);
+           if (uHasCanopyAO > 0.5) {
+             vec2 aoUv = (vTerWPos.xz + 2400.0) / 4800.0;
+             float cAo = texture2D(uCanopyAO, aoUv).r;
+             diffuseColor.rgb *= mix(0.46, 1.0, cAo);
+           }`
+        )
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + m1 * 0.08, 0.12, 0.99);`);
+    };
+    this.terrainMat.customProgramCacheKey = () => 'terrain_macro_canopy_ao_v1';
 
-    const cols = 12;
-    const rows = 11;
+    const cols = 16;
+    const rows = 16;
     const chunkW = GRID_SPAN_X / cols;
     const chunkD = GRID_SPAN_Z / rows;
 
-    const cBeach = new THREE.Color(0xdec58a);
-    const cValley = new THREE.Color(0x88a35a);
-    const cForest = new THREE.Color(0x4b683b);
-    const cRock = new THREE.Color(0x6e737b);
-    const cSnow = new THREE.Color(0xf1f5f9);
-    const cCity = new THREE.Color(0x7c8e63);
+    const cBeach = new THREE.Color(0xcab384);
+    const cValley = new THREE.Color(0x526734);
+    const cForest = new THREE.Color(0x223421);
+    const cRock = new THREE.Color(0x525b66);
+    const cSnow = new THREE.Color(0xedf2f8);
+    const cCity = new THREE.Color(0x4b5540);
     const tmpCol = new THREE.Color();
 
     for (let r = 0; r < rows; r++) {
@@ -294,8 +255,8 @@ export class ChunkedTerrainManager {
               tmpCol.copy(cBeach);
             } else if (biome === 'snow') {
               tmpCol.copy(slope > 0.72 ? cRock : cSnow);
-            } else if (biome === 'alpine_rock' || slope > 0.58) {
-              tmpCol.copy(cRock).lerp(cForest, clamp01(1 - (slope - 0.45) * 1.8));
+            } else if (biome === 'alpine_rock' || slope > 0.56) {
+              tmpCol.copy(cRock).lerp(cForest, clamp01(1 - (slope - 0.42) * 1.8));
             } else if (biome === 'forest') {
               tmpCol.copy(cForest);
             } else if (biome === 'city') {
@@ -314,9 +275,10 @@ export class ChunkedTerrainManager {
           return geo;
         };
 
-        // High-detail geometry for close chunks + physics trimesh
-        const highGeo = buildChunkGeo(22);
-        const lowGeo = buildChunkGeo(9);
+        // Higher mesh density on mountain chunks (28×28 ≈ 10.7m cells) for ultra-clean cut benches; 20×20 elsewhere
+        const isMountainChunk = minZ < -900;
+        const highGeo = buildChunkGeo(isMountainChunk ? 28 : 20);
+        const lowGeo = buildChunkGeo(7);
 
         const highMesh = new THREE.Mesh(highGeo, this.terrainMat);
         highMesh.position.set(cx, 0, cz);
@@ -330,12 +292,16 @@ export class ChunkedTerrainManager {
         scene.add(highMesh);
         scene.add(lowMesh);
 
-        // Physics trimesh built from chunk vertices in world space
         const physPos = highGeo.attributes.position.array;
         const worldVerts = new Float32Array(physPos.length);
+        let minY = Infinity;
+        let maxY = -Infinity;
         for (let i = 0; i < physPos.length; i += 3) {
+          const vy = physPos[i + 1];
+          if (vy < minY) minY = vy;
+          if (vy > maxY) maxY = vy;
           worldVerts[i] = physPos[i] + cx;
-          worldVerts[i + 1] = physPos[i + 1];
+          worldVerts[i + 1] = vy;
           worldVerts[i + 2] = physPos[i + 2] + cz;
         }
         const indices = new Uint32Array(highGeo.index.array);
@@ -344,14 +310,22 @@ export class ChunkedTerrainManager {
           .setRestitution(0.05);
         world.createCollider(trimeshDesc, staticBody);
 
-        this.chunks.push({ cx, cz, highMesh, lowMesh });
+        const cy = (minY + maxY) * 0.5;
+        const radius = Math.hypot(chunkW * 0.52, (maxY - minY) * 0.5 + 8, chunkD * 0.52);
+        this.chunks.push({ cx, cy, cz, radius, highMesh, lowMesh, state: 'low' });
       }
     }
   }
 
+  setCanopyAO(texture) {
+    if (!texture) return;
+    this.canopyUniform.value = texture;
+    this.hasCanopyUniform.value = 1.0;
+  }
+
   updateLOD(playerPos, qualityProfile = 'HIGH') {
-    const highDistSq = qualityProfile === 'LOW' ? 280 * 280 : qualityProfile === 'MEDIUM' ? 420 * 420 : 620 * 620;
-    const maxDistSq = qualityProfile === 'LOW' ? 950 * 950 : 1650 * 1650;
+    const highDistSq = qualityProfile === 'LOW' ? 420 * 420 : qualityProfile === 'MEDIUM' ? 680 * 680 : 980 * 980;
+    const maxDistSq = qualityProfile === 'LOW' ? 1400 * 1400 : qualityProfile === 'MEDIUM' ? 2100 * 2100 : 2900 * 2900;
 
     for (const ch of this.chunks) {
       const dx = ch.cx - playerPos.x;

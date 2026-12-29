@@ -88,10 +88,31 @@ export class VehicleRadioController {
 
   async loadLibrary() {
     try {
-      const resp = await fetch('/api/radio/tracks');
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const data = await resp.json();
-      const rawTracks = Array.isArray(data.tracks) ? data.tracks : [];
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+      let rawTracks = [];
+
+      // On localhost dev server, prefer the full local folder API; fallback to static ./radio/manifest.json
+      if (isLocal) {
+        try {
+          const localResp = await fetch('/api/radio/tracks');
+          if (localResp.ok) {
+            const localData = await localResp.json();
+            if (Array.isArray(localData.tracks) && localData.tracks.length > 0) {
+              rawTracks = localData.tracks;
+            }
+          }
+        } catch {
+          // Fall through to static manifest
+        }
+      }
+
+      if (rawTracks.length === 0) {
+        const resp = await fetch('./radio/manifest.json');
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        rawTracks = Array.isArray(data.tracks) ? data.tracks : [];
+      }
 
       this.tracks = rawTracks.map((t) => {
         const meta = parseTrackMetadata(t.filename);
@@ -128,18 +149,20 @@ export class VehicleRadioController {
   }
 
   _prepareTrack(autoPlay) {
-    const track = this.getCurrentTrack();
-    if (!track) return;
+    if (this.tracks.length === 0) return;
 
-    // Skip 0-byte / unreadable entries cleanly
-    if (track.size === 0) {
-      this._consecutiveErrors++;
-      if (this._consecutiveErrors < this.tracks.length) {
-        this.currentIndex = (this.currentIndex + 1) % this.tracks.length;
-        this._prepareTrack(autoPlay);
+    // Bounded loop skips 0-byte / unreadable entries cleanly without recursion
+    let track = null;
+    for (let step = 0; step < this.tracks.length; step++) {
+      const candidate = this.tracks[this.currentIndex] || this.tracks[0];
+      if (candidate && candidate.size > 0) {
+        track = candidate;
+        break;
       }
-      return;
+      this._consecutiveErrors++;
+      this.currentIndex = (this.currentIndex + 1) % this.tracks.length;
     }
+    if (!track) return;
 
     // Avoid re-downloading the exact same audio URL
     if (this._loadedUrl !== track.url) {

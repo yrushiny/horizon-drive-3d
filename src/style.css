@@ -1031,6 +1031,91 @@ body {
   color: #8ceeff;
 }
 
+.badge-dealer,
+.badge-track {
+  cursor: pointer;
+  pointer-events: auto;
+  font-weight: 700;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.badge-dealer {
+  border: 1px solid rgba(249, 115, 22, 0.65);
+  background: rgba(249, 115, 22, 0.22);
+  color: #fed7aa;
+}
+
+.badge-dealer:hover {
+  background: rgba(249, 115, 22, 0.36);
+}
+
+.badge-track {
+  border: 1px solid rgba(244, 63, 94, 0.65);
+  background: rgba(244, 63, 94, 0.22);
+  color: #fecdd3;
+}
+
+.badge-track:hover {
+  background: rgba(244, 63, 94, 0.36);
+}
+
+.badge-perf {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.65rem;
+  letter-spacing: 0.02em;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(9, 14, 24, 0.82);
+  color: #7dd3fc;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.badge-perf.hidden {
+  display: none;
+}
+
+.lap-hud {
+  position: fixed;
+  top: 192px;
+  right: 20px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: rgba(10, 14, 24, 0.78);
+  border: 1px solid rgba(244, 63, 94, 0.55);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+  z-index: 20;
+  pointer-events: none;
+}
+
+.lap-hud.hidden {
+  display: none;
+}
+
+.lap-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.1;
+}
+
+.lap-item span {
+  font-size: 0.6rem;
+  letter-spacing: 0.08em;
+  color: #fda4af;
+  font-weight: 700;
+}
+
+.lap-item b {
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  color: #f8fafc;
+}
+
 .touch-controls {
   position: fixed;
   inset: 0;

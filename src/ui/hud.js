@@ -15,6 +15,13 @@ export class HUD {
     this.surfaceEl = document.getElementById('hud-surface');
     this.modeBadgeEl = document.getElementById('hud-drive-mode');
     this.gfxBadgeEl = document.getElementById('hud-gfx');
+    this.dealerBtnEl = document.getElementById('hud-dealer-btn');
+    this.trackBtnEl = document.getElementById('hud-track-btn');
+    this.lapHudEl = document.getElementById('lap-hud');
+    this.lapCountEl = document.getElementById('lap-count');
+    this.lapTimeEl = document.getElementById('lap-time');
+    this.lapBestEl = document.getElementById('lap-best');
+    this.lapCpEl = document.getElementById('lap-cp');
     this.modeBtns = document.querySelectorAll('[data-drive-mode]');
     this.interactBtn = document.getElementById('hud-interact-btn');
     this.interactTitleEl = document.getElementById('hud-interact-title');
@@ -47,6 +54,36 @@ export class HUD {
 
   onGfxClick(cb) {
     this.gfxBadgeEl?.addEventListener('click', cb);
+  }
+
+  onDealerClick(cb) {
+    this.dealerBtnEl?.addEventListener('click', cb);
+  }
+
+  onTrackClick(cb) {
+    this.trackBtnEl?.addEventListener('click', cb);
+  }
+
+  updateLapHud(state) {
+    if (!this.lapHudEl) return;
+    if (!state || !state.onTrack) {
+      this.lapHudEl.classList.add('hidden');
+      return;
+    }
+    this.lapHudEl.classList.remove('hidden');
+    const fmt = (s) => {
+      const m = Math.floor(s / 60);
+      const sec = Math.floor(s % 60);
+      const d = Math.floor((s % 1) * 10);
+      return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${d}`;
+    };
+    if (this.lapCountEl) this.lapCountEl.textContent = String(state.lapCount + 1);
+    if (this.lapTimeEl) this.lapTimeEl.textContent = fmt(state.lapTime);
+    if (this.lapBestEl) this.lapBestEl.textContent = state.bestLap !== null ? fmt(state.bestLap) : '--:--.-';
+    if (this.lapCpEl) {
+      const done = state.nextCheckpoint === 0 ? state.totalCheckpoints : state.nextCheckpoint;
+      this.lapCpEl.textContent = `${done}/${state.totalCheckpoints}`;
+    }
   }
 
   setGraphicsQuality(label) {

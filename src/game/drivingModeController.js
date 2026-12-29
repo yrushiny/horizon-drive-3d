@@ -118,10 +118,10 @@ export class DrivingModeController {
 
   /**
    * Electronic Stability Control (ESC): applies gentle counter-yaw damping
-   * when lateral slip grows large and handbrake is NOT pulled.
+   * when lateral slip grows large and handbrake is NOT actively drifting a moving grounded car.
    */
-  computeStabilityYawDamping(maxSlipAngle, handbrakeEngaged) {
-    if (handbrakeEngaged) return 0.35;
+  computeStabilityYawDamping(maxSlipAngle, handbrakeEngaged, groundedWheels = 4, absForward = 10) {
+    if (handbrakeEngaged && groundedWheels > 0 && absForward > 2.5) return 0.35;
     const base = this.config.yawDampNormal;
     if (maxSlipAngle > 0.16) {
       return base + this.config.escStrength * Math.min(1.5, (maxSlipAngle - 0.16) * 5.0);

@@ -5,13 +5,15 @@ export const GRAPHICS_PROFILES = {
     dprCap: 2.0,
     shadowSize: 2048,
     shadowRadius: 3.5,
+    shadowBounds: 68,
     bloomEnabled: true,
-    bloomStrength: 0.24,
-    bloomThreshold: 0.90,
-    bloomRadius: 0.35,
+    bloomStrength: 0.22,
+    bloomThreshold: 1.08,
+    bloomRadius: 0.52,
+    colorGradeEnabled: true,
     planarReflections: true,
     foliageScale: 1.0,
-    terrainHighDist: 620,
+    terrainHighDist: 660,
     particleScale: 1.0,
   },
   MEDIUM: {
@@ -20,13 +22,15 @@ export const GRAPHICS_PROFILES = {
     dprCap: 1.4,
     shadowSize: 1024,
     shadowRadius: 2.5,
+    shadowBounds: 48,
     bloomEnabled: true,
-    bloomStrength: 0.16,
-    bloomThreshold: 0.92,
-    bloomRadius: 0.30,
+    bloomStrength: 0.15,
+    bloomThreshold: 1.12,
+    bloomRadius: 0.42,
+    colorGradeEnabled: true,
     planarReflections: true,
     foliageScale: 0.68,
-    terrainHighDist: 420,
+    terrainHighDist: 440,
     particleScale: 0.65,
   },
   LOW: {
@@ -35,10 +39,12 @@ export const GRAPHICS_PROFILES = {
     dprCap: 1.0,
     shadowSize: 512,
     shadowRadius: 1.5,
+    shadowBounds: 32,
     bloomEnabled: false,
     bloomStrength: 0.0,
-    bloomThreshold: 1.0,
+    bloomThreshold: 1.5,
     bloomRadius: 0.0,
+    colorGradeEnabled: false,
     planarReflections: false,
     foliageScale: 0.35,
     terrainHighDist: 280,
@@ -47,6 +53,20 @@ export const GRAPHICS_PROFILES = {
 };
 
 export const PROFILE_ORDER = ['HIGH', 'MEDIUM', 'LOW'];
+
+export function resolveGraphicsProfile(profileId, isMobile = false) {
+  const base = GRAPHICS_PROFILES[profileId] || GRAPHICS_PROFILES.HIGH;
+  if (!isMobile) return base;
+  if (base.id === 'MEDIUM') {
+    return {
+      ...base,
+      dprCap: 1.2,
+      planarReflections: false,
+      bloomEnabled: false,
+    };
+  }
+  return base;
+}
 
 export function detectDefaultQuality(isMobile) {
   if (isMobile) {

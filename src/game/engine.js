@@ -5,6 +5,8 @@ import { buildOpenWorld } from './openWorld.js';
 import { WaterSystem } from './waterSystem.js';
 import { GraphicsPipeline } from './graphicsPipeline.js';
 import { PROFILE_ORDER, detectDefaultQuality } from './graphicsSettings.js';
+import { applyAtmosphericFogToScene } from './atmosphere.js';
+import { WorldOptimizer } from './worldOptimizer.js';
 import { createSportsCarMesh } from './carMesh.js';
 import { VehicleController } from './vehicle.js';
 import {
@@ -16,6 +18,7 @@ import { ChaseCamera } from './camera.js';
 import { InputManager } from './input.js';
 import { TrafficManager } from './trafficManager.js';
 import { LocationManager } from './locations.js';
+import { RaceTrackSystem } from './raceTrack.js';
 import { EnvironmentController } from './environment.js';
 import { TireEffectsSystem } from './tireEffects.js';
 import { VehicleRadioController } from './vehicleRadioController.js';
@@ -25,7 +28,8 @@ import { Minimap } from '../ui/minimap.js';
 import { LocationModal } from '../ui/locationModal.js';
 import { RadioWidget } from '../ui/radioWidget.js';
 import { TouchControls } from '../ui/touchControls.js';
-import { getZoneAt } from './worldData.js';
+import { getZoneAt, searchRoadSurface } from './worldData.js';
+import { getTerrainHeight } from './terrain.js';
 
 const FIXED_DT = 1 / 60;
 const _sunDir = new THREE.Vector3();
@@ -50,11 +54,30 @@ export class GameEngine {
     this._fpsFrames = 0;
     this._fpsAccum = 0;
     this._currentFps = 60;
+    this._perfEl = document.getElementById('hud-perf');
+    this._perfVisible = true;
+    this._shopCooldowns = new Map();
+    if (!Array.isArray(this.playerState.claimedScenics)) {
+      this.playerState.claimedScenics = [];
+    }
+    this._onPerfKey = (e) => {
+      if (e.code === 'KeyP' && !e.repeat && !this.locationModal?.isOpen) {
+        this._perfVisible = !this._perfVisible;
+        this._perfEl?.classList.toggle('hidden', !this._perfVisible);
+      }
+    };
+    this._onPerfClick = () => {
+      this._perfVisible = false;
+      this._perfEl?.classList.add('hidden');
+    };
+    window.addEventListener('keydown', this._onPerfKey);
+    this._perfEl?.addEventListener('click', this._onPerfClick);
 
     this._onResize = () => this.resize();
     this._onEscKey = (e) => {
-      if (e.code === 'Escape' && this.locationModal?.isOpen) {
-        this.locationModal.close();
+      if (e.code === 'Escape') {
+        if (this.locationModal?.isOpen) this.locationModal.close();
+        else if (this.minimap?.expanded) this.minimap.toggle();
       }
     };
   }
@@ -106,9 +129,56 @@ export class GameEngine {
   _applyGraphicsProfile(profileId) {
     const cfg = this.graphicsPipeline.applyProfile(profileId);
     this.playerState.graphicsQuality = cfg.id;
-    this.waterSystem?.setQuality(cfg.id);
+    this.waterSystem?.setQuality(cfg.id, cfg.planarReflections);
     this.worldObjects?.foliageSystem?.setQuality(cfg.id);
     this.hud?.setGraphicsQuality(cfg.label);
+  }
+
+  _teleportVehicle(x, z, yawRad = 0, explicitY = null) {
+    let gy = explicitY;
+    if (gy === null) {
+      const s = searchRoadSurface(x, z);
+      const roadTop = s.road && s.dist <= s.halfW + 3 ? s.roadY + 0.14 : -Infinity;
+      gy = Math.max(getTerrainHeight(x, z), roadTop) + 0.72;
+    }
+    this.vehicle.body.setTranslation({ x, y: gy, z }, true);
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yawRad, 0, 'YXZ'));
+    this.vehicle.body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
+    this.vehicle.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    this.vehicle.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    this.vehicle.gearIndex = 0;
+    this.vehicle.gear = 'N';
+    this.vehicle.rpm = this.vehicle.spec.idleRpm;
+    this.vehicle.rpmNormalized = 0.12;
+    this.vehicle.steerAngle = 0;
+    this.vehicle.wheelSpin = 0;
+    this.vehicle.forwardSpeed = 0;
+    this.vehicle.lateralSpeed = 0;
+    this.vehicle.prevForwardSpeed = 0;
+    this.vehicle.prevLateralSpeed = 0;
+    this.vehicle.prevWorldVel?.set(0, 0, 0);
+    this.vehicle.longAccel = 0;
+    this.vehicle.latAccel = 0;
+    this.vehicle.shiftTimer = 0;
+    this.vehicle.isShifting = false;
+    for (const ws of this.vehicle.wheelStates) {
+      ws.compression = 0;
+      ws.prevCompression = 0;
+      ws.normalLoad = 0;
+      ws.smoothedLoad = 0;
+      ws.slipAngle = 0;
+      ws.spinVel = 0;
+      ws.skidIntensity = 0;
+      ws.locked = false;
+    }
+    this.vehicle.prevPos.set(x, gy, z);
+    this.vehicle.currPos.set(x, gy, z);
+    this.vehicle.prevQuat.copy(q);
+    this.vehicle.currQuat.copy(q);
+    this.vehicle.position.set(x, gy, z);
+    this.vehicle.quaternion.copy(q);
+    this.vehicle.syncVisual(1, FIXED_DT);
+    this.chaseCamera.snapTo(this.vehicle);
   }
 
   _handleInteract() {
@@ -125,6 +195,14 @@ export class GameEngine {
     }
 
     if (loc.type === 'shop') {
+      const now = performance.now();
+      const readyAt = this._shopCooldowns.get(loc.id) || 0;
+      if (now < readyAt) {
+        const secs = Math.ceil((readyAt - now) / 1000);
+        this.hud.showToast(`${loc.name}: Restocking (${secs}s)`);
+        return;
+      }
+      this._shopCooldowns.set(loc.id, now + 60000);
       this.playerState.credits += 500;
       this.vehicle.condition = Math.min(100, this.vehicle.condition + 15);
       this._persistSave();
@@ -133,6 +211,11 @@ export class GameEngine {
     }
 
     if (loc.type === 'scenic') {
+      if (this.playerState.claimedScenics.includes(loc.id)) {
+        this.hud.showToast(`${loc.name}: Already discovered!`);
+        return;
+      }
+      this.playerState.claimedScenics.push(loc.id);
       this.playerState.credits += 1000;
       this._persistSave();
       this.hud.showToast(`${loc.name}: +1,000 CR Scenic Bonus!`);
@@ -150,11 +233,13 @@ export class GameEngine {
   async init() {
     this.onProgress(20, 'Loading Rapier.js physics engine…');
     const { RAPIER, world } = await createPhysicsWorld();
+    world.timestep = FIXED_DT;
     this.RAPIER = RAPIER;
     this.world = world;
 
     this.onProgress(40, 'Initializing 3D renderer, shaders & bloom…');
     const sceneContext = createGameScene(this.canvas);
+    this.sceneContext = sceneContext;
     this.renderer = sceneContext.renderer;
     this.scene = sceneContext.scene;
     this.camera = sceneContext.camera;
@@ -185,12 +270,19 @@ export class GameEngine {
       sceneContext.isMobile
     );
     this.locationManager = new LocationManager(this.scene);
+    this.raceTrack = new RaceTrackSystem(
+      this.scene,
+      RAPIER,
+      world,
+      sceneContext.maxAnisotropy
+    );
     this.tireEffects = new TireEffectsSystem(this.scene, sceneContext.isMobile);
 
-    this.onProgress(88, 'Loading vehicle & audio radio…');
+    this.onProgress(88, 'Loading 3D vehicle model & audio radio…');
     const mods = this._getCurrentMods();
     this.carMesh = createSportsCarMesh(this.playerState.currentVehicleId, mods);
     this.scene.add(this.carMesh.root);
+    await this.carMesh.ready;
 
     this.vehicle = new VehicleController(
       RAPIER,
@@ -223,9 +315,21 @@ export class GameEngine {
       this.scene,
       this.camera,
       this.sunLight,
-      defaultQuality
+      defaultQuality,
+      sceneContext.isMobile
     );
     this._applyGraphicsProfile(defaultQuality);
+
+    // Upgrade all fogged world/vehicle/traffic materials to height-based directional Mie aerial fog
+    applyAtmosphericFogToScene(this.scene);
+
+    // Initialize Open-World Rendering Optimizer (Frustum, Occlusion, LOD, Distance & Chunk Streaming)
+    this.worldOptimizer = new WorldOptimizer(this.camera);
+    this.worldOptimizer.registerTerrainChunks(this.worldObjects.chunkedTerrain?.chunks || []);
+    this.worldOptimizer.registerFoliageChunks(this.worldObjects.foliageSystem?.chunks || []);
+    for (const b of this.worldObjects.buildingRegistry || []) {
+      this.worldOptimizer.registerBuilding(b);
+    }
 
     this.locationModal = new LocationModal({
       getState: () => ({
@@ -297,6 +401,28 @@ export class GameEngine {
       this._applyGraphicsProfile(next);
       this.hud.showToast(`Graphics: ${next}`);
       this._persistSave();
+    });
+
+    this.hud.onDealerClick(() => {
+      if (this.minimap?.expanded) this.minimap.toggle();
+      if (this.locationModal.isOpen) {
+        this.locationModal.close();
+        return;
+      }
+      // Spawn cleanly forward of the showroom display plinth at (75, 534)
+      this._teleportVehicle(75, 551, 0);
+      this.chaseCamera.setWorkshopPreview(true);
+      this.locationModal.open('dealership');
+      this.hud.showToast('Horizon Motors Showroom');
+    });
+
+    this.hud.onTrackClick(() => {
+      if (this.minimap?.expanded) this.minimap.toggle();
+      if (this.locationModal.isOpen) this.locationModal.close();
+      const s = this.raceTrack.startPos;
+      this._teleportVehicle(s.x, s.z, s.yaw, s.y);
+      this.raceTrack.resetTimer();
+      this.hud.showToast('Horizon Circuit · Drive forward to start lap!');
     });
 
     this.input.onTimeToggle(() => {
@@ -386,13 +512,39 @@ export class GameEngine {
       this.chaseCamera.update(frameDt, this.vehicle);
       this.environment.update(frameDt, this.vehicle.position, this.carMesh);
 
-      _sunDir.subVectors(this.sunLight.position, this.vehicle.position).normalize();
+      const sunDir = this.environment.getSunDirection();
+      _sunDir.copy(sunDir);
       this.worldObjects.foliageSystem?.update(frameDt, _sunDir);
-      this.worldObjects.chunkedTerrain?.updateLOD(this.vehicle.position, this.graphicsPipeline.profileId);
-      this.waterSystem?.update(frameDt, this.environment.isNight);
+      this.waterSystem?.update(frameDt, this.environment.isNight, _sunDir, this.sunLight.color);
+      this.graphicsPipeline.updateAtmosphere(_sunDir, this.environment.isNight, this.environment.weather);
+      // Staggered live CubeCamera reflection probe (real skyline, sakura & asphalt on car paint!)
+      this.sceneContext?.updateReflectionProbe?.(
+        this.vehicle.position,
+        this.carMesh?.root,
+        this.graphicsPipeline.profileId
+      );
+      // Run Frustum + Occlusion + Distance + LOD + Chunk Streaming right before render!
+      this.worldOptimizer?.update(
+        this.vehicle.position,
+        this.graphicsPipeline.profileId,
+        this.waterSystem,
+        this.trafficManager.agents
+      );
 
       const activeLoc = this.locationManager.update(frameDt, this.vehicle.position);
       this.hud.setInteractLocation(activeLoc, modalOpen);
+
+      const lapState = this.raceTrack.update(frameDt, this.vehicle.position);
+      this.hud.updateLapHud(lapState);
+      if (lapState.completedEvent) {
+        const ev = lapState.completedEvent;
+        this.playerState.credits += 2500;
+        const m = Math.floor(ev.time / 60);
+        const sec = (ev.time % 60).toFixed(1).padStart(4, '0');
+        this.hud.showToast(
+          `Lap ${ev.lap} · ${m}:${sec}${ev.isBest ? ' (NEW BEST!)' : ''} · +2,500 CR`
+        );
+      }
 
       const zone = getZoneAt(this.vehicle.position.x, this.vehicle.position.z);
       this.hud.setZone(zone.name);
@@ -416,7 +568,11 @@ export class GameEngine {
         this._currentFps = Math.round(this._fpsFrames / this._fpsAccum);
         this._fpsFrames = 0;
         this._fpsAccum = 0;
-        window.__HORIZON_METRICS__ = {
+        const heapMb =
+          performance?.memory?.usedJSHeapSize
+            ? Math.round(performance.memory.usedJSHeapSize / (1024 * 1024))
+            : null;
+        const m = {
           fps: this._currentFps,
           quality: this.graphicsPipeline.profileId,
           drawCalls: this.renderer.info.render.calls,
@@ -424,7 +580,18 @@ export class GameEngine {
           textures: this.renderer.info.memory.textures,
           geometries: this.renderer.info.memory.geometries,
           programs: this.renderer.info.programs?.length || 0,
+          heapMb,
+          culling: this.worldOptimizer?.stats || null,
         };
+        window.__HORIZON_METRICS__ = m;
+        if (this._perfEl && this._perfVisible) {
+          const triK = (m.triangles / 1000).toFixed(1);
+          const cullTxt = m.culling
+            ? ` · F:${m.culling.frustumCulled} O:${m.culling.occluded} D:${m.culling.distCulled} C:${m.culling.activeChunks}/${m.culling.totalChunks}`
+            : '';
+          const memTxt = heapMb !== null ? ` · ${heapMb}MB` : '';
+          this._perfEl.textContent = `${m.fps} FPS · ${m.drawCalls} DC · ${triK}k TRI · ${m.geometries}G ${m.textures}T${memTxt}${cullTxt}`;
+        }
       }
     };
 
@@ -447,9 +614,19 @@ export class GameEngine {
     if (this.rafId !== null) cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this._onResize);
     window.removeEventListener('keydown', this._onEscKey);
+    window.removeEventListener('keydown', this._onPerfKey);
+    this._perfEl?.removeEventListener('click', this._onPerfClick);
     this.input?.dispose();
     this.radio?.dispose();
+    this.waterSystem?.dispose();
+    this.sceneContext?.cubeRT?.dispose?.();
+    this.sceneContext?.pmrem?.dispose?.();
+    this.sceneContext?.currentEnvRT?.dispose?.();
     this.graphicsPipeline?.dispose();
-    this.renderer?.dispose();
+    if (this.renderer) {
+      this.renderer.info.autoReset = true;
+      this.renderer.dispose();
+    }
+    this.world?.free?.();
   }
 }

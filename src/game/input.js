@@ -64,6 +64,12 @@ export class InputManager {
 
     this._onBlur = () => {
       this.keys.clear();
+      this._resetQueued = false;
+      this.virtual.throttle = 0;
+      this.virtual.brake = 0;
+      this.virtual.steer = 0;
+      this.virtual.handbrake = false;
+      this.virtual.reset = false;
     };
 
     window.addEventListener('keydown', this._onKeyDown, { passive: false });
@@ -118,7 +124,7 @@ export class InputManager {
       this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0;
 
     const handbrake = this.keys.has('Space') || this.virtual.handbrake;
-    const reset = this._resetQueued || this.keys.has('KeyR') || this.virtual.reset;
+    const reset = this._resetQueued || this.virtual.reset;
     this._resetQueued = false;
 
     const throttle = Math.min(1, Math.max(forward, this.virtual.throttle));
