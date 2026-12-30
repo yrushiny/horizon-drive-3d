@@ -172,6 +172,11 @@ export function createGameScene(canvas) {
     }
   };
 
+  const resetReflectionProbe = () => {
+    _probePos.set(1e6, 0, 0);
+    probeFaceCursor = 0;
+  };
+
   return {
     renderer,
     scene,
@@ -188,6 +193,7 @@ export function createGameScene(canvas) {
     },
     rebuildEnvironmentMap,
     updateReflectionProbe,
+    resetReflectionProbe,
     maxAnisotropy,
     isMobile,
   };

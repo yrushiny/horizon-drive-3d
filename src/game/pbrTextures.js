@@ -226,12 +226,26 @@ export function createRoadPBRMaps(type, lengthMeters, maxAnisotropy = 4) {
   ctx.putImageData(img, 0, 0);
   rCtx.putImageData(rImg, 0, 0);
 
-  // Crisp white edge lines & clean lane markings (matching Image 5 highway aesthetic!)
+  // Crisp white edge lines, grooved shoulder rumble strips & lane markings (Image 5!)
   if (type === 'highway') {
     ctx.fillStyle = 'rgba(244, 246, 250, 0.94)';
     ctx.fillRect(14, 0, 10, h);
     ctx.fillRect(w - 24, 0, 10, h);
-    // Crisp dashed white lane dividers + clean white/subtle double center
+    // Grooved shoulder rumble strips along outer edges
+    for (let y = 0; y < h; y += 24) {
+      ctx.fillStyle = 'rgba(18, 20, 24, 0.55)';
+      ctx.fillRect(28, y + 6, 12, 8);
+      ctx.fillRect(w - 40, y + 6, 12, 8);
+      rCtx.fillStyle = '#5f5f5f';
+      rCtx.fillRect(28, y + 6, 12, 8);
+      rCtx.fillRect(w - 40, y + 6, 12, 8);
+    }
+    // Subtle dark oil-drip center strip down lanes
+    ctx.fillStyle = 'rgba(10, 12, 16, 0.16)';
+    for (const cx of [0.17, 0.36, 0.64, 0.83]) {
+      ctx.fillRect(w * cx - 8, 0, 16, h);
+    }
+    // Crisp dashed white lane dividers
     for (let y = 16; y < h; y += 128) {
       ctx.fillStyle = 'rgba(244, 246, 250, 0.92)';
       ctx.fillRect(w / 2 - 4, y, 8, 62);

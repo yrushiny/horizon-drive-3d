@@ -21,6 +21,7 @@ export class HUD {
     this.weatherBtnEl = document.getElementById('hud-weather-btn');
     this.camBtnEl = document.getElementById('hud-cam-btn');
     this.resetBtnEl = document.getElementById('hud-reset-btn');
+    this.audioBtnEl = document.getElementById('hud-audio-btn');
     this.menuBtnEl = document.getElementById('hud-menu-btn');
     this.menuPanelEl = document.getElementById('hud-menu-panel');
     this.menuCloseBtnEl = document.getElementById('hud-menu-close');
@@ -96,6 +97,16 @@ export class HUD {
 
   onResetClick(cb) {
     this.resetBtnEl?.addEventListener('click', cb);
+  }
+
+  onAudioClick(cb) {
+    this.audioBtnEl?.addEventListener('click', cb);
+  }
+
+  setAudioState(muted) {
+    if (this.audioBtnEl) {
+      this.audioBtnEl.textContent = muted ? 'SFX: OFF' : 'SFX: ON';
+    }
   }
 
   dispose() {

@@ -3,6 +3,7 @@ import { INTERSECTIONS, OVERPASSES, ROAD_PATHS, ROUNDABOUTS, searchRoadSurface }
 import { ChunkedTerrainManager, getTerrainHeight } from './terrain.js';
 import { FoliageSystem } from './foliageSystem.js';
 import { buildWorldArchitecture } from './architecture.js';
+import { buildWorldStoryProps } from './worldProps.js';
 import {
   applyWorldMacroVariation,
   createBuildingPBRMaps,
@@ -43,6 +44,7 @@ function applyValeRoadShader(material) {
         '#include <common>',
         `#include <common>
          uniform float uRoadWetness;
+         uniform float uRoadTime;
          uniform float uHeadlightOn;
          uniform vec3 uCarWorldPos;
          uniform vec2 uCarForwardXZ;
@@ -57,6 +59,18 @@ function applyValeRoadShader(material) {
            f = f * f * (3.0 - 2.0 * f);
            return mix(mix(rHash(i), rHash(i + vec2(1.0, 0.0)), f.x),
                       mix(rHash(i + vec2(0.0, 1.0)), rHash(i + vec2(1.0, 1.0)), f.x), f.y);
+         }
+         // Fast cellular concentric raindrop ripples inside wet puddles (zero textures!)
+         float puddleRipple(vec2 xz, float t) {
+           vec2 g = xz * 1.45;
+           vec2 id = floor(g);
+           vec2 f = fract(g) - 0.5;
+           float rnd = rHash(id);
+           float ph = fract(t * (0.75 + rnd * 0.65) + rnd * 7.13);
+           vec2 ctr = vec2(rHash(id + 3.1) - 0.5, rHash(id + 8.7) - 0.5) * 0.42;
+           float d = length(f - ctr);
+           float ring = 1.0 - smoothstep(0.0, 0.065, abs(d - ph * 0.42));
+           return ring * (1.0 - ph) * (1.0 - ph);
          }`
       )
       .replace(
@@ -64,23 +78,29 @@ function applyValeRoadShader(material) {
         `#include <map_fragment>
          float uLat = abs(vRoadUvLocal.x - 0.5) * 2.0; // 0 = center, 1 = shoulder edge
          float mBreak = rNoise(vRoadWPos.xz * 0.055) * 0.65 + rNoise(vRoadWPos.xz * 0.19) * 0.35;
-         // Soft darkening along twin wheel ruts per half-carriageway
+         // Soft darkening along twin wheel ruts & subtle oil drip down lane centers
          float rutDist = abs(abs(uLat - 0.52) - 0.16);
          float wheelRut = 1.0 - smoothstep(0.02, 0.14, rutDist);
+         float oilStrip = (1.0 - smoothstep(0.02, 0.11, abs(uLat - 0.50))) * 0.07;
          float edgeGrime = smoothstep(0.76, 1.0, uLat);
          float tarSeam = (1.0 - smoothstep(0.004, 0.018, abs(uLat - 0.04))) * 0.14;
-         diffuseColor.rgb *= (0.93 + mBreak * 0.15) * (1.0 - wheelRut * 0.10 - edgeGrime * 0.22 - tarSeam);
+         diffuseColor.rgb *= (0.93 + mBreak * 0.15) * (1.0 - wheelRut * 0.10 - oilStrip - edgeGrime * 0.22 - tarSeam);
 
-         // Rain puddles: dark glossy pools along wheel ruts & low micro-basins
+         // Rain puddles + animated concentric raindrop ripples
          float puddleField = rNoise(vRoadWPos.xz * 0.095 + vec2(1.7, 3.1));
          float puddleMask = smoothstep(0.46, 0.72, puddleField + wheelRut * 0.16) * uRoadWetness * (1.0 - edgeGrime * 0.5);
-         diffuseColor.rgb *= (1.0 - puddleMask * 0.30);`
+         diffuseColor.rgb *= (1.0 - puddleMask * 0.30);
+         if (puddleMask > 0.08) {
+           float rip = puddleRipple(vRoadWPos.xz, uRoadTime);
+           diffuseColor.rgb += vec3(0.24, 0.27, 0.32) * rip * puddleMask * 0.55;
+         }`
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
          float rPuddle = smoothstep(0.46, 0.72, (rNoise(vRoadWPos.xz * 0.095 + vec2(1.7, 3.1))) + (1.0 - smoothstep(0.02, 0.14, abs(abs(abs(vRoadUvLocal.x - 0.5) * 2.0 - 0.52) - 0.16))) * 0.16) * uRoadWetness;
-         roughnessFactor = clamp(mix(roughnessFactor, 0.06, rPuddle * 0.85), 0.05, 0.99);`
+         float rRip = rPuddle > 0.08 ? puddleRipple(vRoadWPos.xz, uRoadTime) * 0.18 : 0.0;
+         roughnessFactor = clamp(mix(roughnessFactor, 0.06, rPuddle * 0.85) + rRip, 0.05, 0.99);`
       )
       .replace(
         '#include <lights_fragment_end>',
@@ -104,7 +124,7 @@ function applyValeRoadShader(material) {
          }`
       );
   };
-  material.customProgramCacheKey = () => 'vale_road_camber_puddle_beam_v1';
+  material.customProgramCacheKey = () => 'vale_road_camber_puddle_ripple_beam_v2';
 }
 
 function createWarmLampPoolTexture() {
@@ -500,6 +520,39 @@ export function buildOpenWorld(scene, RAPIER, world, maxAnisotropy) {
     polygonOffsetUnits: -3,
   });
 
+  // Painted white straight/turn road arrow decal texture (zero z-fighting)
+  const makeRoadArrowTex = () => {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, 128, 256);
+    ctx.fillStyle = 'rgba(232, 236, 242, 0.78)';
+    ctx.beginPath();
+    ctx.moveTo(64, 18);
+    ctx.lineTo(106, 98);
+    ctx.lineTo(78, 98);
+    ctx.lineTo(78, 236);
+    ctx.lineTo(50, 236);
+    ctx.lineTo(50, 98);
+    ctx.lineTo(22, 98);
+    ctx.closePath();
+    ctx.fill();
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+  const arrowDecalMat = new THREE.MeshStandardMaterial({
+    map: makeRoadArrowTex(),
+    transparent: true,
+    roughness: 0.86,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
+  const arrowGeo = new THREE.PlaneGeometry(1.85, 4.2).rotateX(-Math.PI / 2);
+
   for (const inter of INTERSECTIONS) {
     if (inter.id.startsWith('int_rb') || inter.id === 'int_foothill') continue; // Roundabouts have their own circular ring & center island!
     const roadSample = searchRoadSurface(inter.x, inter.z);
@@ -511,6 +564,7 @@ export function buildOpenWorld(scene, RAPIER, world, maxAnisotropy) {
     scene.add(pad);
 
     if (inter.hasLights) {
+      // Crosswalk zebra stripes + crisp painted stop bars + straight lane arrows!
       for (let i = -3; i <= 3; i++) {
         const stripeS = new THREE.Mesh(new THREE.PlaneGeometry(0.65, 2.2).rotateX(-Math.PI / 2), crosswalkMat);
         stripeS.position.set(inter.x + i * 1.4, iy + 0.082, inter.z + 10.6);
@@ -519,6 +573,26 @@ export function buildOpenWorld(scene, RAPIER, world, maxAnisotropy) {
         stripeN.position.set(inter.x + i * 1.4, iy + 0.082, inter.z - 10.6);
         scene.add(stripeN);
       }
+      // Solid stop bars ahead of crosswalks (NS & EW)
+      const stopNS = new THREE.Mesh(new THREE.PlaneGeometry(8.2, 0.55).rotateX(-Math.PI / 2), crosswalkMat);
+      stopNS.position.set(inter.x + 4.4, iy + 0.083, inter.z + 12.6);
+      const stopN = stopNS.clone();
+      stopN.position.set(inter.x - 4.4, iy + 0.083, inter.z - 12.6);
+      scene.add(stopNS, stopN);
+
+      const stopE = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 8.2).rotateX(-Math.PI / 2), crosswalkMat);
+      stopE.position.set(inter.x + 12.6, iy + 0.083, inter.z - 4.4);
+      const stopW = stopE.clone();
+      stopW.position.set(inter.x - 12.6, iy + 0.083, inter.z + 4.4);
+      scene.add(stopE, stopW);
+
+      // Painted incoming lane arrows
+      const arrowS = new THREE.Mesh(arrowGeo, arrowDecalMat);
+      arrowS.position.set(inter.x + 4.4, iy + 0.083, inter.z + 17.5);
+      const arrowN = new THREE.Mesh(arrowGeo, arrowDecalMat);
+      arrowN.position.set(inter.x - 4.4, iy + 0.083, inter.z - 17.5);
+      arrowN.rotation.y = Math.PI;
+      scene.add(arrowS, arrowN);
     }
   }
 
@@ -579,7 +653,7 @@ export function buildOpenWorld(scene, RAPIER, world, maxAnisotropy) {
     sw.receiveShadow = true;
     scene.add(sw);
 
-    // Light granite curb framing all 4 edges of each paver sidewalk block
+    // Light granite curb framing all 4 edges + rounded corner curb fillets!
     for (const s of [-1, 1]) {
       const curbEW = new THREE.Mesh(new THREE.BoxGeometry(bc.w + 0.6, 0.18, 0.45), curbGraniteMat);
       curbEW.position.set(bc.x, sy - 0.02, bc.z + s * (hd + 0.1));
@@ -589,6 +663,15 @@ export function buildOpenWorld(scene, RAPIER, world, maxAnisotropy) {
       curbNS.position.set(bc.x + s * (hw + 0.1), sy - 0.02, bc.z);
       curbNS.receiveShadow = true;
       scene.add(curbNS);
+    }
+    const cornerFilletGeo = new THREE.CylinderGeometry(1.9, 1.9, 0.17, 10);
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const fillet = new THREE.Mesh(cornerFilletGeo, curbGraniteMat);
+        fillet.position.set(bc.x + sx * (hw - 1.5), sy - 0.025, bc.z + sz * (hd - 1.5));
+        fillet.receiveShadow = true;
+        scene.add(fillet);
+      }
     }
 
     if (bc.hedge) {
@@ -633,10 +716,50 @@ export function buildOpenWorld(scene, RAPIER, world, maxAnisotropy) {
     scene.add(hedgeInst);
   }
 
-  // --- 3. Multi-Part Buildings & Functional Locations ---
+  // --- 3. Multi-Part Buildings & Functional Locations (with Parallax Window Interior Mapping!) ---
+  const applyParallaxWindowShader = (mat) => {
+    mat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           varying vec3 vWinWPos;
+           varying vec3 vWinWNorm;`
+        )
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+           vWinWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+           vWinWNorm = normalize(mat3(modelMatrix) * objectNormal);`
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           varying vec3 vWinWPos;
+           varying vec3 vWinWNorm;`
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+           // Cheap parallax interior-mapping rooms behind bright facade windows!
+           float winMask = step(0.12, max(totalEmissiveRadiance.r, max(totalEmissiveRadiance.g, totalEmissiveRadiance.b)));
+           if (winMask > 0.5 && abs(vWinWNorm.y) < 0.5) {
+             vec3 vToCam = normalize(cameraPosition - vWinWPos);
+             vec2 roomUV = fract(vec2(vWinWPos.x + vWinWPos.z, vWinWPos.y) * 0.28 + vToCam.xy * 0.16);
+             float ceilLight = smoothstep(0.65, 0.92, roomUV.y);
+             float blinds = 0.86 + 0.14 * sin(roomUV.y * 28.0);
+             float floorShade = mix(0.62, 1.18, ceilLight) * blinds;
+             totalEmissiveRadiance *= floorShade;
+           }`
+        );
+    };
+    mat.customProgramCacheKey = () => 'facade_parallax_interior_v1';
+  };
+
   const facadeMats = [0, 1, 2, 3].map((v) => {
     const bPBR = createBuildingPBRMaps(v, maxAnisotropy);
-    return new THREE.MeshStandardMaterial({
+    const bm = new THREE.MeshStandardMaterial({
       map: bPBR.map,
       normalMap: bPBR.normalMap,
       normalScale: new THREE.Vector2(0.8, 0.8),
@@ -651,6 +774,8 @@ export function buildOpenWorld(scene, RAPIER, world, maxAnisotropy) {
       metalness: 0.85,
       envMapIntensity: 1.35,
     });
+    applyParallaxWindowShader(bm);
+    return bm;
   });
 
   const buildingRegistry = buildWorldArchitecture(scene, addBoxCollider, facadeMats, { RAPIER, world, staticBody });
@@ -1308,7 +1433,197 @@ export function buildOpenWorld(scene, RAPIER, world, maxAnisotropy) {
   if (parkedInst.instanceColor) parkedInst.instanceColor.needsUpdate = true;
   scene.add(parkedInst);
 
-  // --- 6. Multi-Species Tall Branched Foliage, Sakura Petals & Solid Trunk Colliders ---
+  // --- 6. Reflective Cat's-Eye Road Studs, Touge Hairpin Chevrons, Convex Mirrors & Retaining Walls ---
+  const catEyeMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    emissive: 0xffd27a,
+    emissiveIntensity: 0.35,
+    roughness: 0.22,
+    metalness: 0.35,
+  });
+  const catEyePts = [];
+  const chevronSpots = [];
+  const mirrorSpots = [];
+  const retainWallRuns = [];
+
+  for (const road of ROAD_PATHS) {
+    if (road.type === 'dirt' || road.id === 'horizon_circuit' || road.id === 'circuit_access') continue;
+    const pts = road.points;
+    const isTouge = road.design === 'touge';
+    const isHwy = road.type === 'highway';
+    const step = isTouge ? 2 : 3;
+
+    if (isHwy || isTouge) {
+      for (let i = 1; i < pts.length - 1; i += step) {
+        const p = pts[i];
+        const py = (p.y ?? getTerrainHeight(p.x, p.z)) + (road.layer === 4 ? 0.128 : 0.065);
+        const nx = -p.tz;
+        const nz = p.tx;
+        const yaw = Math.atan2(p.tx, p.tz);
+        // Center amber cat's-eye (only on un-medianed touge & lane edges on expressways)
+        if (isTouge) {
+          catEyePts.push({ x: p.x, y: py, z: p.z, yaw, col: 0xffb703 });
+        }
+        // Outer shoulder white/red-amber cat's-eyes
+        const edgeOff = road.width * 0.5 - 0.48;
+        catEyePts.push({ x: p.x + nx * edgeOff, y: py, z: p.z + nz * edgeOff, yaw, col: isTouge ? 0xff6b35 : 0xf8fafc });
+        catEyePts.push({ x: p.x - nx * edgeOff, y: py, z: p.z - nz * edgeOff, yaw, col: isTouge ? 0xff6b35 : 0xffd166 });
+      }
+    }
+
+    // Mountain Touge hairpin chevrons, convex safety mirrors & battered stone retaining walls!
+    if (isTouge) {
+      for (const side of [-1, 1]) {
+        let activeWall = null;
+        for (let i = 1; i < pts.length - 1; i++) {
+          const p = pts[i];
+          const nx = -p.tz * side;
+          const nz = p.tx * side;
+          const wx = p.x + nx * (road.width * 0.5 + 3.0);
+          const wz = p.z + nz * (road.width * 0.5 + 3.0);
+          const wy = p.y ?? getTerrainHeight(p.x, p.z);
+          // Sample beyond the 17.5m flat touge road bench so retaining walls actually trigger on steep alpine cuts!
+          const slopeMidY = getTerrainHeight(p.x + nx * (road.width * 0.5 + 28.0), p.z + nz * (road.width * 0.5 + 28.0));
+          const slopeFarY = getTerrainHeight(p.x + nx * (road.width * 0.5 + 38.0), p.z + nz * (road.width * 0.5 + 38.0));
+          const needWall = Math.max(slopeMidY, slopeFarY) > wy + 2.8 && !isBlockedByOtherRoad(wx, wz, road.id, 3.0);
+          if (needWall) {
+            if (!activeWall) activeWall = [];
+            activeWall.push({ x: wx, y: wy, z: wz, nx, nz });
+          } else if (activeWall) {
+            if (activeWall.length >= 2) retainWallRuns.push(activeWall);
+            activeWall = null;
+          }
+        }
+        if (activeWall && activeWall.length >= 2) retainWallRuns.push(activeWall);
+      }
+
+      for (let i = 2; i < pts.length - 2; i += 2) {
+        const a = pts[i - 2];
+        const b = pts[i];
+        const c = pts[i + 2];
+        const ang1 = Math.atan2(b.x - a.x, b.z - a.z);
+        const ang2 = Math.atan2(c.x - b.x, c.z - b.z);
+        let dAng = ang2 - ang1;
+        while (dAng > Math.PI) dAng -= Math.PI * 2;
+        while (dAng < -Math.PI) dAng += Math.PI * 2;
+        const absCurve = Math.abs(dAng);
+        if (absCurve > 0.085) {
+          // Outer curve shoulder always faces oncoming headlights cleanly!
+          const outerSide = dAng > 0 ? -1 : 1;
+          const nx = -b.tz * outerSide;
+          const nz = b.tx * outerSide;
+          const sx = b.x + nx * (road.width * 0.5 + 2.3);
+          const sz = b.z + nz * (road.width * 0.5 + 2.3);
+          if (!isBlockedByOtherRoad(sx, sz, road.id, 2.5)) {
+            const sy = b.y ?? getTerrainHeight(sx, sz);
+            const faceYaw = Math.atan2(-b.tx, -b.tz);
+            chevronSpots.push({ x: sx, y: sy, z: sz, yaw: faceYaw });
+            if (absCurve > 0.16 && i % 4 === 0) {
+              mirrorSpots.push({ x: sx + nx * 0.6, y: sy, z: sz + nz * 0.6, yaw: faceYaw });
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Render all cat's-eye studs in 1 single InstancedMesh draw call!
+  if (catEyePts.length > 0) {
+    const studGeo = new THREE.BoxGeometry(0.18, 0.045, 0.24);
+    const studInst = new THREE.InstancedMesh(studGeo, catEyeMat, catEyePts.length);
+    const sCol = new THREE.Color();
+    catEyePts.forEach((ce, i) => {
+      dummy.position.set(ce.x, ce.y, ce.z);
+      dummy.rotation.set(0, ce.yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      studInst.setMatrixAt(i, dummy.matrix);
+      studInst.setColorAt(i, sCol.setHex(ce.col));
+    });
+    if (studInst.instanceColor) studInst.instanceColor.needsUpdate = true;
+    scene.add(studInst);
+  }
+
+  // Render Hairpin Chevron Warning Boards & Convex Safety Mirrors!
+  if (chevronSpots.length > 0) {
+    const cCanvas = document.createElement('canvas');
+    cCanvas.width = 128;
+    cCanvas.height = 128;
+    const cCtx = cCanvas.getContext('2d');
+    cCtx.fillStyle = '#facc15';
+    cCtx.fillRect(0, 0, 128, 128);
+    cCtx.fillStyle = '#111827';
+    cCtx.beginPath();
+    cCtx.moveTo(22, 16);
+    cCtx.lineTo(74, 16);
+    cCtx.lineTo(108, 64);
+    cCtx.lineTo(74, 112);
+    cCtx.lineTo(22, 112);
+    cCtx.lineTo(56, 64);
+    cCtx.closePath();
+    cCtx.fill();
+    const chevTex = new THREE.CanvasTexture(cCanvas);
+    chevTex.colorSpace = THREE.SRGBColorSpace;
+    const chevMat = new THREE.MeshStandardMaterial({ map: chevTex, emissive: 0x3b3000, emissiveIntensity: 0.35, roughness: 0.35 });
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.65, roughness: 0.45 });
+
+    const chevPostInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.06, 0.06, 2.2, 6), postMat, chevronSpots.length);
+    const chevSignInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.95, 0.95, 0.08), chevMat, chevronSpots.length);
+    chevronSpots.forEach((cs, i) => {
+      dummy.position.set(cs.x, cs.y + 1.1, cs.z);
+      dummy.rotation.set(0, cs.yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      chevPostInst.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(cs.x, cs.y + 1.95, cs.z);
+      dummy.updateMatrix();
+      chevSignInst.setMatrixAt(i, dummy.matrix);
+    });
+    scene.add(chevPostInst, chevSignInst);
+  }
+
+  if (mirrorSpots.length > 0) {
+    const mirrorPostMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.5 });
+    const mirrorRimMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 });
+    const mirrorGlassMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.96, roughness: 0.08 });
+    const mPostInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.08, 0.09, 3.3, 6), mirrorPostMat, mirrorSpots.length);
+    const mRimInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.62, 0.62, 0.14, 16).rotateX(Math.PI / 2), mirrorRimMat, mirrorSpots.length);
+    const mLensInst = new THREE.InstancedMesh(new THREE.SphereGeometry(0.54, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.42).rotateX(Math.PI / 2), mirrorGlassMat, mirrorSpots.length);
+    mirrorSpots.forEach((ms, i) => {
+      dummy.position.set(ms.x, ms.y + 1.65, ms.z);
+      dummy.rotation.set(0, ms.yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      mPostInst.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(ms.x, ms.y + 3.15, ms.z);
+      dummy.updateMatrix();
+      mRimInst.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(ms.x, ms.y + 3.15, ms.z);
+      dummy.updateMatrix();
+      mLensInst.setMatrixAt(i, dummy.matrix);
+    });
+    scene.add(mPostInst, mRimInst, mLensInst);
+  }
+
+  // Continuous battered concrete/stone mountain retaining walls (1 seamless mesh!)
+  if (retainWallRuns.length > 0) {
+    const rwProfile = [
+      [-0.45, -1.2],
+      [-0.35, 2.85],
+      [0.45, 2.85],
+      [0.75, -1.2],
+    ];
+    const rwMat = new THREE.MeshStandardMaterial({ color: 0x6f7479, roughness: 0.94, metalness: 0.02, side: THREE.DoubleSide });
+    buildSmoothBarrierRuns(retainWallRuns, rwProfile, rwMat, 0.48, 1.45, 1.0, true);
+  }
+
+  // --- 7. Phase 3 Japan & Harbor City Storytelling Props ---
+  const storyProps = buildWorldStoryProps(scene, RAPIER, world, staticBody);
+
+  // --- 8. Multi-Species Tall Branched Foliage, Sakura Petals & Solid Trunk Colliders ---
   const foliageSystem = new FoliageSystem(scene, RAPIER, world, staticBody);
   // Apply baked world-space Canopy AO field from real tree crowns to terrain (zero extra draw calls!)
   if (foliageSystem.canopyAOTexture && chunkedTerrain.setCanopyAO) {
@@ -1318,10 +1633,13 @@ export function buildOpenWorld(scene, RAPIER, world, maxAnisotropy) {
   return {
     trafficLights,
     roadMaterials: [...roadMatCache.values(), dirtRoadMat, junctionMat],
+    sidewalkMaterials: [sidewalkMat, curbGraniteMat],
+    catEyeMat,
     streetLightHeadMat: slHeadMat,
     buildingMaterials: facadeMats,
     buildingRegistry,
     chunkedTerrain,
     foliageSystem,
+    storyProps,
   };
 }

@@ -22,6 +22,7 @@ import { RaceTrackSystem } from './raceTrack.js';
 import { EnvironmentController } from './environment.js';
 import { TireEffectsSystem } from './tireEffects.js';
 import { VehicleRadioController } from './vehicleRadioController.js';
+import { ProceduralAudioEngine } from './audioEngine.js';
 import { loadSaveState, writeSaveState } from './saveSystem.js';
 import { HUD } from '../ui/hud.js';
 import { Minimap } from '../ui/minimap.js';
@@ -121,6 +122,7 @@ export class GameEngine {
     this.carMesh.applyCustomization(id, mods);
     const effectiveSpec = buildEffectiveSpec(id, mods);
     this.vehicle.applySpec(effectiveSpec);
+    this.audioEngine?.setVehicle(id);
 
     const status = this.playerState.vehicleStatus[id] || { condition: 100, fuel: 1.0 };
     this.vehicle.condition = status.condition;
@@ -132,6 +134,7 @@ export class GameEngine {
     this.playerState.graphicsQuality = cfg.id;
     this.waterSystem?.setQuality(cfg.id, cfg.planarReflections);
     this.worldObjects?.foliageSystem?.setQuality(cfg.id);
+    this.environment?.setQuality(cfg.id);
     this.hud?.setGraphicsQuality(cfg.label);
   }
 
@@ -278,6 +281,8 @@ export class GameEngine {
       sceneContext.maxAnisotropy
     );
     this.tireEffects = new TireEffectsSystem(this.scene, sceneContext.isMobile);
+    this.audioEngine = new ProceduralAudioEngine();
+    this.audioEngine.setVehicle(this.playerState.currentVehicleId);
 
     this.onProgress(88, 'Loading 3D vehicle model & audio radio…');
     const mods = this._getCurrentMods();
@@ -452,6 +457,12 @@ export class GameEngine {
       this.input.virtual.reset = true;
       this.hud.setMenuOpen(false);
     });
+    this.hud.onAudioClick(() => {
+      this.audioEngine.unlock();
+      const muted = this.audioEngine.toggleMute();
+      this.hud.setAudioState(muted);
+      this.hud.showToast(muted ? 'Engine Audio Muted' : 'Engine Audio On');
+    });
 
     const selectDrivingMode = (modeId) => {
       if (this.vehicle.drivingModeController.setMode(modeId)) {
@@ -527,6 +538,16 @@ export class GameEngine {
       this.trafficManager.syncVisuals(frameDt, this.vehicle.position);
       this.chaseCamera.update(frameDt, this.vehicle);
       this.environment.update(frameDt, this.vehicle.position, this.carMesh);
+      this.environment.updateTrafficSpray(frameDt, this.vehicle.position, this.trafficManager.agents);
+      this.worldObjects.storyProps?.update(frameDt, this.environment.isNight);
+      this.audioEngine?.update(
+        frameDt,
+        this.vehicle,
+        inputState,
+        this.environment.weather,
+        this.playerState.drivingMode,
+        this.trafficManager.agents
+      );
 
       const sunDir = this.environment.getSunDirection();
       _sunDir.copy(sunDir);
@@ -641,6 +662,7 @@ export class GameEngine {
     this.input?.dispose();
     this.hud?.dispose?.();
     this.radio?.dispose();
+    this.audioEngine?.dispose();
     this.waterSystem?.dispose();
     this.sceneContext?.cubeRT?.dispose?.();
     this.sceneContext?.pmrem?.dispose?.();

@@ -130,9 +130,38 @@ export class WaterSystem {
     this.surfaceMesh.position.set(420, SEA_LEVEL, 120);
     this.surfaceMesh.receiveShadow = true;
     scene.add(this.surfaceMesh);
+
+    // --- Animated Coastal Bay Boats & Yachts gliding clear of bridge pylons ---
+    this.boats = [];
+    this.boatGroup = new THREE.Group();
+    const hullMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.35, metalness: 0.12 });
+    const cabinMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.25, metalness: 0.45 });
+    const wakeMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.36, depthWrite: false });
+    const boatPaths = [
+      { cx: 920, cz: 920, rx: 190, rz: 95, speed: 0.08, phase: 0.0 },
+      { cx: 1220, cz: 580, rx: 110, rz: 140, speed: -0.06, phase: 1.8 },
+      { cx: 520, cz: 1060, rx: 220, rz: 85, speed: 0.07, phase: 3.1 },
+      { cx: 1420, cz: -280, rx: 155, rz: 120, speed: 0.065, phase: 4.5 },
+    ];
+    for (const bp of boatPaths) {
+      const b = new THREE.Group();
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.4, 9.8), hullMat);
+      hull.position.y = 0.5;
+      const bow = new THREE.Mesh(new THREE.ConeGeometry(2.2, 3.6, 4).rotateX(Math.PI / 2).rotateY(Math.PI / 4), hullMat);
+      bow.position.set(0, 0.5, 6.2);
+      const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.35, 4.2), cabinMat);
+      cabin.position.set(0, 1.65, -0.6);
+      const wake = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 18).rotateX(-Math.PI / 2), wakeMat);
+      wake.position.set(0, 0.06, -11.5);
+      b.add(hull, bow, cabin, wake);
+      this.boatGroup.add(b);
+      this.boats.push({ mesh: b, ...bp });
+    }
+    scene.add(this.boatGroup);
   }
 
   setQuality(profile, allowReflector = null) {
+    if (this.boatGroup) this.boatGroup.visible = profile !== 'LOW';
     if (!this.reflector) return;
     const enableRef = allowReflector !== null ? allowReflector : profile !== 'LOW';
     this.allowReflector = enableRef;
@@ -149,9 +178,25 @@ export class WaterSystem {
       if (sunColor) shader.uniforms.uWaterSunColor.value.copy(sunColor);
     }
     this.waterMat.color.setHex(isNight ? 0x0b1f30 : 0x204d66);
+    if (this.boats && this.boatGroup?.visible) {
+      for (const b of this.boats) {
+        const a = b.phase + this.time * b.speed;
+        const x = b.cx + Math.cos(a) * b.rx;
+        const z = b.cz + Math.sin(a) * b.rz;
+        const dx = -Math.sin(a) * b.rx * b.speed;
+        const dz = Math.cos(a) * b.rz * b.speed;
+        b.mesh.position.set(x, SEA_LEVEL + Math.sin(this.time * 1.8 + b.phase) * 0.14, z);
+        b.mesh.rotation.y = Math.atan2(dx, dz);
+        b.mesh.rotation.z = Math.sin(this.time * 1.5 + b.phase) * 0.04;
+      }
+    }
   }
 
   dispose() {
+    if (this.boatGroup) {
+      this.scene.remove(this.boatGroup);
+      this.boatGroup = null;
+    }
     if (this.reflector) {
       this.reflector.getRenderTarget?.()?.dispose();
       this.reflector.geometry?.dispose();

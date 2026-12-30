@@ -6,9 +6,10 @@ const _sunUp = new THREE.Vector3();
 const _snapCenter = new THREE.Vector3();
 const _worldUp = new THREE.Vector3(0, 1, 0);
 
-// Live shared shader uniforms for road puddles & analytical dipped-beam headlamp wash
+// Live shared shader uniforms for road puddles, raindrop ripples & analytical dipped-beam headlamp wash
 export const ROAD_FX_UNIFORMS = {
   uRoadWetness: { value: 0.0 },
+  uRoadTime: { value: 0.0 },
   uHeadlightOn: { value: 0.0 },
   uCarWorldPos: { value: new THREE.Vector3() },
   uCarForwardXZ: { value: new THREE.Vector2(0, -1) },
@@ -182,14 +183,18 @@ export class EnvironmentController {
     this.skyMat = sceneContext.skyMat;
     this.skyMesh = sceneContext.skyMesh;
     this.rebuildEnvironmentMap = sceneContext.rebuildEnvironmentMap;
+    this.resetReflectionProbe = sceneContext.resetReflectionProbe;
     this.sunLight = sceneContext.sunLight;
     this.hemiLight = sceneContext.hemiLight;
     this.rimLight = sceneContext.rimLight;
     this.renderer = sceneContext.renderer;
 
     this.roadMaterials = worldObjects.roadMaterials || [];
+    this.sidewalkMaterials = worldObjects.sidewalkMaterials || [];
+    this.catEyeMat = worldObjects.catEyeMat || null;
     this.streetLightHeadMat = worldObjects.streetLightHeadMat || null;
     this.buildingMaterials = worldObjects.buildingMaterials || [];
+    this.qualityProfile = 'HIGH';
 
     this.timeOfDay = 17.85; // Start in FH6 Golden Hour sunset
     this.timeSpeed = 1 / 75; // Slower natural golden-hour drift (1 game-hour / 75s)
@@ -204,6 +209,7 @@ export class EnvironmentController {
 
     this._createStars();
     this._createRain(isMobile);
+    this._createTrafficSpray(isMobile);
 
     this._cTop = new THREE.Color();
     this._cMid = new THREE.Color();
@@ -268,6 +274,83 @@ export class EnvironmentController {
     this.scene.add(this.rainPoints);
   }
 
+  _createTrafficSpray(isMobile) {
+    const count = isMobile ? 96 : 180;
+    this._sprayMax = count;
+    this._sprayPos = new Float32Array(count * 3);
+    this._sprayVel = new Float32Array(count * 3);
+    this._sprayLife = new Float32Array(count);
+    this._sprayCursor = 0;
+    this._sprayGeo = new THREE.BufferGeometry();
+    this._sprayGeo.setAttribute('position', new THREE.BufferAttribute(this._sprayPos, 3).setUsage(THREE.DynamicDrawUsage));
+    this._sprayMat = new THREE.PointsMaterial({
+      color: 0xdbe4ee,
+      size: 1.55,
+      transparent: true,
+      opacity: 0.24,
+      depthWrite: false,
+    });
+    this._sprayPoints = new THREE.Points(this._sprayGeo, this._sprayMat);
+    this._sprayPoints.frustumCulled = false;
+    this._sprayPoints.visible = false;
+    this.scene.add(this._sprayPoints);
+  }
+
+  setQuality(profileId) {
+    this.qualityProfile = profileId || 'HIGH';
+    ATMOSPHERE_UNIFORMS.uAtmoQuality.value =
+      profileId === 'LOW' ? 0.0 : profileId === 'MEDIUM' ? 0.65 : 1.0;
+  }
+
+  updateTrafficSpray(dt, playerPos, agents) {
+    if (!this._sprayPoints) return;
+    const active = this.weather === 'RAIN' && this.qualityProfile !== 'LOW' && agents?.length > 0;
+    this._sprayPoints.visible = active;
+    if (!active) return;
+
+    const pos = this._sprayPos;
+    const vel = this._sprayVel;
+    const life = this._sprayLife;
+
+    // Emit faint tire mist wakes behind moving nearby AI traffic cars
+    for (let i = 0; i < agents.length; i++) {
+      const a = agents[i];
+      if (a.speed < 7.0) continue;
+      const dx = a.x - playerPos.x;
+      const dz = a.z - playerPos.z;
+      if (dx * dx + dz * dz > 9025) continue; // > 95m
+      if (Math.random() > dt * 22) continue;
+
+      const idx = this._sprayCursor;
+      this._sprayCursor = (idx + 1) % this._sprayMax;
+      const i3 = idx * 3;
+      const rearDist = (a.meshInfo?.length || 4.4) * 0.45;
+      const side = (Math.random() > 0.5 ? 1 : -1) * ((a.meshInfo?.halfWidth || 0.9) * 0.72);
+      const rx = -a.fz;
+      const rz = a.fx;
+      pos[i3] = a.x - a.fx * rearDist + rx * side;
+      pos[i3 + 1] = a.y + 0.25 + Math.random() * 0.25;
+      pos[i3 + 2] = a.z - a.fz * rearDist + rz * side;
+      vel[i3] = (Math.random() - 0.5) * 1.4 - a.fx * 1.6;
+      vel[i3 + 1] = 0.8 + Math.random() * 1.1;
+      vel[i3 + 2] = (Math.random() - 0.5) * 1.4 - a.fz * 1.6;
+      life[idx] = 0.55 + Math.random() * 0.35;
+    }
+
+    for (let i = 0; i < this._sprayMax; i++) {
+      const i3 = i * 3;
+      if (life[i] > 0) {
+        life[i] -= dt;
+        pos[i3] += vel[i3] * dt;
+        pos[i3 + 1] += vel[i3 + 1] * dt;
+        pos[i3 + 2] += vel[i3 + 2] * dt;
+      } else {
+        pos[i3 + 1] = -999;
+      }
+    }
+    this._sprayGeo.attributes.position.needsUpdate = true;
+  }
+
   setState(timeOfDay, weather) {
     if (typeof timeOfDay === 'number') {
       this.timeOfDay = ((timeOfDay % 24) + 24) % 24;
@@ -275,7 +358,8 @@ export class EnvironmentController {
     if (WEATHER_STATES.includes(weather)) {
       this.weather = weather;
     }
-    this._lastEnvHour = -1; // Force PMREM refresh on next update
+    this._lastEnvHour = -1; // Force PMREM + CubeCamera refresh on next update
+    this.resetReflectionProbe?.();
   }
 
   cycleTimePreset() {
@@ -284,12 +368,14 @@ export class EnvironmentController {
         const nextIdx = (TIME_PRESETS.indexOf(p) + 1) % TIME_PRESETS.length;
         this.timeOfDay = TIME_PRESETS[nextIdx].hour;
         this._lastEnvHour = -1;
+        this.resetReflectionProbe?.();
         return TIME_PRESETS[nextIdx].label;
       }
     }
     // Snap cleanly to GOLDEN first if user was drifted in random night/afternoon hour
     this.timeOfDay = TIME_PRESETS[0].hour;
     this._lastEnvHour = -1;
+    this.resetReflectionProbe?.();
     return TIME_PRESETS[0].label;
   }
 
@@ -297,6 +383,7 @@ export class EnvironmentController {
     const idx = WEATHER_STATES.indexOf(this.weather);
     this.weather = WEATHER_STATES[(idx + 1) % WEATHER_STATES.length];
     this._lastEnvWeather = '';
+    this.resetReflectionProbe?.();
     return this.weather;
   }
 
@@ -407,17 +494,32 @@ export class EnvironmentController {
     this.skyMat.uniforms.cloudCover.value = cloudCover;
     this.skyMat.uniforms.cloudTime.value = this._cloudTime;
     this.skyMat.uniforms.nightAmount.value = nightFactor;
+    if (this.skyMat.uniforms.sunsetPink) {
+      const duskAmt =
+        Math.max(
+          Math.max(0, 1.0 - Math.abs(this.timeOfDay - 18.0) / 1.4),
+          Math.max(0, 1.0 - Math.abs(this.timeOfDay - 6.0) / 1.1)
+        ) * (this.weather === 'CLEAR' ? 1.0 : 0.3);
+      this.skyMat.uniforms.sunsetPink.value = duskAmt;
+    }
 
-    // Update shared Height & Mie Aerial Perspective Fog uniforms (tuned for crisp 4.8km vistas!)
+    // Update shared Height & Valley Mist Aerial Perspective Fog uniforms (tuned for crisp 4.8km vistas!)
     this.scene.fog.color.copy(this._cFog);
     const clearDensity = THREE.MathUtils.lerp(0.00044, 0.00062, 1.0 - Math.abs(this._sunDir.y - 0.22));
     const baseDensity = this.weather === 'RAIN' ? 0.00145 : this.weather === 'OVERCAST' ? 0.00095 : clearDensity;
+    const dawnGold = Math.max(
+      Math.max(0, 1.0 - Math.abs(this.timeOfDay - 6.2) / 1.8),
+      Math.max(0, 1.0 - Math.abs(this.timeOfDay - 17.85) / 1.6)
+    );
     ATMOSPHERE_UNIFORMS.uAtmoFogColor.value.copy(this._cFog);
     ATMOSPHERE_UNIFORMS.uAtmoSunFogColor.value.copy(this._cSunFog);
     ATMOSPHERE_UNIFORMS.uAtmoSunDir.value.copy(this._sunDir);
     ATMOSPHERE_UNIFORMS.uAtmoDensity.value = baseDensity;
+    ATMOSPHERE_UNIFORMS.uAtmoMistDensity.value =
+      this.weather === 'RAIN' ? 0.0014 : this.weather === 'OVERCAST' ? 0.00095 : 0.00038 + dawnGold * 0.00045;
+    ATMOSPHERE_UNIFORMS.uAtmoMistHeight.value = this.weather === 'RAIN' ? 38.0 : 22.0 + dawnGold * 10.0;
     ATMOSPHERE_UNIFORMS.uAtmoSunScatter.value =
-      this.weather === 'CLEAR' ? THREE.MathUtils.lerp(0.88, 0.25, nightFactor) : 0.20;
+      this.weather === 'CLEAR' ? THREE.MathUtils.lerp(0.92, 0.25, nightFactor) : 0.20;
     ATMOSPHERE_UNIFORMS.uAtmoTime.value = this._cloudTime;
 
     // Texel-snapped Directional Sun/Moon shadow camera (Vale-style: eliminates shadow swimming!)
@@ -492,14 +594,29 @@ export class EnvironmentController {
       carMesh.setHeadlights(duskLights);
     }
 
+    // Reflective cat's-eye road studs catch headlights vividly at dusk/night/rain
+    if (this.catEyeMat) {
+      this.catEyeMat.emissiveIntensity = this.isNight ? 3.2 : duskLights ? 1.85 : 0.22;
+    }
+
     // Natural dry asphalt roughness (no plastic glitter!) turning glossy during rain
     for (const rMat of this.roadMaterials) {
       rMat.roughness = THREE.MathUtils.lerp(0.88, 0.24, this.wetness);
       rMat.metalness = THREE.MathUtils.lerp(0.02, 0.26, this.wetness);
     }
 
-    // Update live road puddle & dipped-beam headlamp wash uniforms
+    // Darker glossy wet sheen on stone sidewalks & granite curbs during rain
+    for (let i = 0; i < this.sidewalkMaterials.length; i++) {
+      const sm = this.sidewalkMaterials[i];
+      sm.roughness = THREE.MathUtils.lerp(i === 0 ? 0.94 : 0.88, 0.34, this.wetness);
+      const tone = THREE.MathUtils.lerp(1.0, 0.68, this.wetness);
+      if (i === 0) sm.color.setRGB(0.847 * tone, 0.824 * tone, 0.784 * tone);
+      else sm.color.setRGB(0.612 * tone, 0.627 * tone, 0.643 * tone);
+    }
+
+    // Update live road puddle, raindrop ripples & dipped-beam headlamp wash uniforms
     ROAD_FX_UNIFORMS.uRoadWetness.value = this.wetness;
+    ROAD_FX_UNIFORMS.uRoadTime.value = this._cloudTime;
     ROAD_FX_UNIFORMS.uHeadlightOn.value = duskLights ? (this.isNight ? 1.0 : 0.62) : 0.0;
     ROAD_FX_UNIFORMS.uCarWorldPos.value.copy(playerPos);
     if (carMesh?.root) {

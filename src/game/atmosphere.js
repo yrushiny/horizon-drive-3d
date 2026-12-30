@@ -16,6 +16,9 @@ export const ATMOSPHERE_UNIFORMS = {
   uAtmoHeightFalloff: { value: 0.018 },
   uAtmoBaseY: { value: 0.0 },
   uAtmoSunScatter: { value: 0.68 },
+  uAtmoMistDensity: { value: 0.00055 },
+  uAtmoMistHeight: { value: 26.0 },
+  uAtmoQuality: { value: 1.0 },
   uAtmoTime: { value: 0.0 },
 };
 
@@ -29,6 +32,9 @@ uniform float uAtmoDensity;
 uniform float uAtmoHeightFalloff;
 uniform float uAtmoBaseY;
 uniform float uAtmoSunScatter;
+uniform float uAtmoMistDensity;
+uniform float uAtmoMistHeight;
+uniform float uAtmoQuality;
 varying vec3 vAtmoWorldPos;
 `;
 
@@ -38,16 +44,27 @@ const ATMO_FOG_GLSL_FRAG = `
   float atmoDist = length(atmoToFrag);
   vec3 atmoDir = atmoToFrag / max(atmoDist, 0.0001);
 
-  // Height-based optical depth (stronger in coastal bay & valley floor, clearer on ridges)
-  float avgH = max(0.0, (cameraPosition.y + vAtmoWorldPos.y) * 0.5 - uAtmoBaseY);
-  float heightWeight = exp(-avgH * uAtmoHeightFalloff);
-  float dEff = atmoDist * uAtmoDensity * (0.42 + 0.78 * heightWeight);
-  float atmoFactor = 1.0 - exp(-dEff * dEff * 0.95 - dEff * 0.55);
-  atmoFactor = clamp(atmoFactor, 0.0, 0.94);
+  float atmoFactor;
+  if (uAtmoQuality < 0.2) {
+    // Lightweight LOW-tier fallback distance fog for entry-level Android
+    float dLow = atmoDist * uAtmoDensity * 0.9;
+    atmoFactor = clamp(1.0 - exp(-dLow * dLow), 0.0, 0.92);
+  } else {
+    // Height-based aerial perspective optical depth (clearer on high alpine peaks)
+    float avgH = max(0.0, (cameraPosition.y + vAtmoWorldPos.y) * 0.5 - uAtmoBaseY);
+    float heightWeight = exp(-avgH * uAtmoHeightFalloff);
+    float dEff = atmoDist * uAtmoDensity * (0.40 + 0.80 * heightWeight);
+    atmoFactor = 1.0 - exp(-dEff * dEff * 0.92 - dEff * 0.52);
+
+    // Pooling valley/coastal mist ribbon nestled below uAtmoMistHeight so mountain ridges separate!
+    float mistLayer = exp(-max(0.0, vAtmoWorldPos.y - uAtmoBaseY) / max(8.0, uAtmoMistHeight));
+    float mistDepth = (1.0 - exp(-atmoDist * uAtmoMistDensity * (0.35 + 1.65 * mistLayer)));
+    atmoFactor = clamp(max(atmoFactor, mistDepth * 0.76 * uAtmoQuality), 0.0, 0.94);
+  }
 
   // Directional Mie sun in-scattering into the horizon mist
   float sunAlign = clamp(dot(atmoDir, normalize(uAtmoSunDir)), 0.0, 1.0);
-  float scatterAmt = pow(sunAlign, 3.2) * uAtmoSunScatter;
+  float scatterAmt = pow(sunAlign, 3.0) * uAtmoSunScatter;
   vec3 scatterCol = mix(uAtmoFogColor, uAtmoSunFogColor, scatterAmt);
 
   gl_FragColor.rgb = mix(gl_FragColor.rgb, scatterCol, atmoFactor);
@@ -148,6 +165,7 @@ export function createSkyShaderMaterial() {
       cloudCover: { value: 0.42 },
       cloudTime: { value: 0.0 },
       nightAmount: { value: 0.0 },
+      sunsetPink: { value: 0.45 },
     },
     vertexShader: `
       varying vec3 vWorldDir;
@@ -168,6 +186,7 @@ export function createSkyShaderMaterial() {
       uniform float cloudCover;
       uniform float cloudTime;
       uniform float nightAmount;
+      uniform float sunsetPink;
       varying vec3 vWorldDir;
 
       float hash21(vec2 p) {
@@ -189,12 +208,12 @@ export function createSkyShaderMaterial() {
 
       float fbm(vec2 p) {
         float sum = 0.0;
-        float amp = 0.52;
+        float amp = 0.50;
         mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 5; i++) {
           sum += vnoise(p) * amp;
-          p = rot * p * 2.06 + vec2(11.3, 4.7);
-          amp *= 0.48;
+          p = rot * p * 2.04 + vec2(11.3, 4.7);
+          amp *= 0.49;
         }
         return sum;
       }
@@ -209,9 +228,10 @@ export function createSkyShaderMaterial() {
         vec3 col = mix(bottomColor, midColor, smoothstep(0.0, 0.24, h));
         col = mix(col, topColor, smoothstep(0.20, 0.78, h));
 
-        // Subtle warm sunset horizon band that wraps softly around the whole horizon
-        float horizonBand = exp(-abs(h - 0.01) * 9.0);
-        col = mix(col, bottomColor * 1.06 + vec3(0.04, 0.02, 0.01), horizonBand * 0.42 * (1.0 - nightAmount * 0.7));
+        // Subtle warm sunset / Sakura-pink horizon belt wrapping gracefully around bay & mountains
+        float horizonBand = exp(-abs(h - 0.015) * 8.5);
+        vec3 duskTint = mix(bottomColor * 1.05, vec3(0.98, 0.68, 0.66), sunsetPink * 0.48);
+        col = mix(col, duskTint + vec3(0.03, 0.015, 0.01), horizonBand * 0.44 * (1.0 - nightAmount * 0.72));
 
         // Below-horizon mirror bounce (used by PMREM & water)
         if (dir.y < 0.0) {
@@ -220,52 +240,67 @@ export function createSkyShaderMaterial() {
 
         // Directional Mie solar scattering halo + soft wide sunset glow
         float sunDot = clamp(dot(dir, sDir), 0.0, 1.0);
-        float wideGlow = pow(sunDot, 3.8) * 0.46;
-        float medGlow = pow(sunDot, 18.0) * 0.62;
-        float tightGlow = pow(sunDot, 160.0) * 1.25;
-        float sunDisc = smoothstep(0.9985, 0.9996, sunDot) * 2.6 * (1.0 - nightAmount * 0.92);
+        float wideGlow = pow(sunDot, 3.6) * 0.48;
+        float medGlow = pow(sunDot, 18.0) * 0.64;
+        float tightGlow = pow(sunDot, 180.0) * 1.32;
+        float sunDisc = smoothstep(0.9985, 0.9996, sunDot) * 2.8 * (1.0 - nightAmount * 0.92);
         float dayVisibility = smoothstep(-0.08, 0.06, sDir.y) * (1.0 - cloudCover * 0.55);
 
-        col += sunGlowColor * (wideGlow + medGlow + tightGlow) * (1.0 - nightAmount * 0.78) * (1.0 - cloudCover * 0.45);
+        col += sunGlowColor * (wideGlow + medGlow + tightGlow) * (1.0 - nightAmount * 0.78) * (1.0 - cloudCover * 0.42);
         col += vec3(1.0, 0.96, 0.88) * sunDisc * dayVisibility;
 
         // Subtle crisp Moon disc at night
         if (nightAmount > 0.05) {
           vec3 moonDir = normalize(vec3(-sDir.x, max(0.22, abs(sDir.y)), -sDir.z));
           float moonDot = clamp(dot(dir, moonDir), 0.0, 1.0);
-          float moonHalo = pow(moonDot, 22.0) * 0.22 * nightAmount;
-          float moonDisc = smoothstep(0.9990, 0.9995, moonDot) * 1.45 * nightAmount;
+          float moonHalo = pow(moonDot, 22.0) * 0.24 * nightAmount;
+          float moonDisc = smoothstep(0.9990, 0.9995, moonDot) * 1.55 * nightAmount;
           col += vec3(0.75, 0.84, 1.0) * (moonHalo + moonDisc) * (1.0 - cloudCover * 0.7);
         }
 
-        // Layered sweeping cirrus & soft golden-lit cumulus clouds
+        // Volumetric-style multi-layer clouds with directional self-shadowing & silver-lining scatter!
         if (hPos > 0.015) {
-          // Project onto curved sky plane for natural perspective compression at horizon
           vec2 skyUV = dir.xz / (hPos + 0.14);
+          vec2 sunStepXZ = normalize(sDir.xz + vec2(0.0001, 0.0001)) * 0.085;
 
-          // Layer 1: Sweeping high-altitude diagonal cirrus streaks (FH6 signature!)
-          vec2 cirrusUV = skyUV * vec2(0.52, 1.35) + vec2(cloudTime * 0.008, -cloudTime * 0.004);
-          float cirrusNoise = fbm(cirrusUV * 1.55);
-          float cirrusStreak = fbm(cirrusUV * vec2(3.6, 0.85) + vec2(cirrusNoise * 0.8, 0.0));
-          float cirrusMask = smoothstep(0.56 - cloudCover * 0.18, 0.88, cirrusStreak);
-          float horizonFade = smoothstep(0.015, 0.14, hPos) * (1.0 - smoothstep(0.78, 1.0, hPos) * 0.25);
+          // Layer 1: High-altitude wispy diagonal cirrus streaks
+          vec2 cirrusUV = skyUV * vec2(0.50, 1.32) + vec2(cloudTime * 0.007, -cloudTime * 0.0035);
+          float cirrusNoise = fbm(cirrusUV * 1.45);
+          float cirrusStreak = fbm(cirrusUV * vec2(3.4, 0.82) + vec2(cirrusNoise * 0.75, 0.0));
+          float cirrusMask = smoothstep(0.55 - cloudCover * 0.18, 0.87, cirrusStreak);
+          float horizonFade = smoothstep(0.015, 0.15, hPos) * (1.0 - smoothstep(0.80, 1.0, hPos) * 0.22);
 
-          vec3 cirrusCol = mix(cloudColorDark, cloudColorLit * 1.18, 0.52 + 0.48 * pow(sunDot, 2.0));
-          col = mix(col, cirrusCol, cirrusMask * 0.58 * horizonFade);
+          vec3 cirrusLit = mix(cloudColorLit * 1.15, vec3(1.0, 0.78, 0.74), sunsetPink * 0.40);
+          vec3 cirrusCol = mix(cloudColorDark, cirrusLit, 0.54 + 0.46 * pow(sunDot, 2.0));
+          col = mix(col, cirrusCol, cirrusMask * 0.56 * horizonFade);
 
-          // Layer 2: Soft lower cumulus banks with warm backlit silver-gold edges
-          vec2 cumUV = skyUV * 0.85 + vec2(-cloudTime * 0.005, cloudTime * 0.003);
+          // Layer 2: Billowing lower cumulus banks with Beer-Powder self-shadow & silver-lining rim!
+          vec2 cumUV = skyUV * 0.82 + vec2(-cloudTime * 0.0045, cloudTime * 0.0028);
           float cShape = fbm(cumUV + vec2(2.7, 9.1));
-          float cDetail = fbm(cumUV * 2.4 + vec2(cloudTime * 0.003, 0.0));
-          float cumThresh = mix(0.68, 0.28, clamp(cloudCover, 0.0, 1.0));
-          float cumDensity = smoothstep(cumThresh, cumThresh + 0.26, cShape * 0.72 + cDetail * 0.34);
+          float cDetail = fbm(cumUV * 2.35 + vec2(cloudTime * 0.0035, -cloudTime * 0.0018));
+          float cDensityRaw = cShape * 0.70 + cDetail * 0.34;
+          float cumThresh = mix(0.66, 0.27, clamp(cloudCover, 0.0, 1.0));
+          float cumDensity = smoothstep(cumThresh, cumThresh + 0.24, cDensityRaw);
 
-          // Backlit rim light proportional to sun proximity and cloud thinness
-          float edgeRim = pow(sunDot, 3.0) * (1.0 - cumDensity * 0.55);
-          vec3 cumShade = mix(cloudColorDark, cloudColorLit, clamp(0.28 + cDetail * 0.52 + edgeRim * 0.75, 0.0, 1.0));
-          float cumAlpha = cumDensity * mix(0.45, 0.90, clamp(cloudCover, 0.0, 1.0)) * smoothstep(0.02, 0.12, hPos);
+          // Shifted density sample toward sun for authentic sunlit ridges & indigo undersides
+          float cTowardSun = fbm(cumUV + sunStepXZ + vec2(2.7, 9.1)) * 0.72 + cDetail * 0.28;
+          float selfShadow = clamp(1.0 - smoothstep(0.0, 0.22, cTowardSun - cDensityRaw + 0.05), 0.18, 1.0);
+          float beerPowder = (1.0 - exp(-cumDensity * 2.2)) * mix(0.55, 1.0, selfShadow);
+
+          // Henyey-Greenstein style forward silver-lining glow on thin edges near sun
+          float silverLining = pow(sunDot, 5.5) * (1.0 - cumDensity * 0.62) * 1.25;
+          vec3 cumTop = mix(cloudColorLit * 1.12, vec3(1.0, 0.86, 0.72), sunsetPink * 0.42);
+          vec3 cumShade = mix(cloudColorDark * 0.88, cumTop, clamp(selfShadow * 0.78 + cDetail * 0.28, 0.0, 1.0));
+          cumShade += sunGlowColor * silverLining * (1.0 - nightAmount * 0.85);
+
+          float cumAlpha = clamp(cumDensity * mix(0.52, 0.94, clamp(cloudCover, 0.0, 1.0)) * (0.72 + 0.28 * beerPowder), 0.0, 0.96);
+          cumAlpha *= smoothstep(0.02, 0.13, hPos);
           col = mix(col, cumShade, cumAlpha);
         }
+
+        // Smooth bottom veil matching horizon fog
+        float lowVeil = smoothstep(0.04, -0.02, dir.y);
+        col = mix(col, bottomColor * (1.0 - nightAmount * 0.18), lowVeil * 0.35);
 
         gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);
       }
