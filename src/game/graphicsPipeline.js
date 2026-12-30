@@ -192,7 +192,7 @@ export class GraphicsPipeline {
     }
 
     if (this.fxaaPass) {
-      this.fxaaPass.enabled = cfg.id !== 'LOW';
+      this.fxaaPass.enabled = Boolean(cfg.fxaaEnabled);
     }
 
     return cfg;
@@ -232,7 +232,7 @@ export class GraphicsPipeline {
     this.renderer.info.autoReset = false;
     this.renderer.info.reset();
     const cfg = resolveGraphicsProfile(this.profileId, this.isMobile);
-    if (this.composer && (cfg.bloomEnabled || cfg.colorGradeEnabled || cfg.id !== 'LOW')) {
+    if (this.composer && (cfg.bloomEnabled || cfg.colorGradeEnabled || cfg.fxaaEnabled)) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);

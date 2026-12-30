@@ -7,8 +7,11 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <meta name="theme-color" content="#0b1018" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>Horizon Drive — Open-World Driving Simulator</title>
-    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
     <canvas id="game-canvas"></canvas>
@@ -24,109 +27,10 @@
       </div>
     </div>
 
-    <!-- Driving HUD -->
+    <!-- Clean Driving HUD: Speedometer (top-left), Menu + Map (top-right), Seamless Radio (bottom-right) -->
     <div id="hud" class="hud hidden">
-      <div class="hud-top-left">
-        <div class="badge-row">
-          <div class="badge">HORIZON DRIVE</div>
-          <div id="hud-zone" class="badge badge-zone">CITY CENTER</div>
-          <div id="hud-surface" class="badge badge-surface">ASPHALT</div>
-          <div id="hud-drive-mode" class="badge badge-mode" data-mode="NORMAL">MODE: NORMAL</div>
-          <div id="hud-env" class="badge badge-env">16:30 · CLEAR</div>
-          <div id="hud-cam-mode" class="badge badge-cam">CAM: CHASE</div>
-          <button id="hud-gfx" class="badge badge-gfx" type="button" title="Cycle Graphics Quality">GFX: HIGH</button>
-          <button id="hud-dealer-btn" class="badge badge-dealer" type="button" title="Visit Dealership & Switch Cars">CARS</button>
-          <button id="hud-track-btn" class="badge badge-track" type="button" title="Teleport to Horizon Circuit Race Track">TRACK</button>
-          <button id="touch-toggle-btn" class="badge badge-touch" type="button" title="Toggle On-Screen Touch Controls" aria-pressed="false">TOUCH: OFF</button>
-          <div id="hud-credits" class="badge badge-cr">125,000 CR</div>
-          <div id="hud-perf" class="badge badge-perf" title="Press P to toggle performance overlay">FPS -- · DC -- · --k TRI</div>
-        </div>
-        <div class="controls-hint">
-          <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / Arrows</span> Drive
-          <span class="sep">·</span>
-          <span><kbd>Space</kbd> Handbrake</span>
-          <span class="sep">·</span>
-          <span><kbd>M</kbd>/<kbd>B</kbd>/<kbd>N</kbd> Mode</span>
-          <span class="sep">·</span>
-          <span><kbd>C</kbd> Camera</span>
-          <span class="sep">·</span>
-          <span><kbd>Tab</kbd> Map</span>
-          <span class="sep">·</span>
-          <span><kbd>E</kbd> Interact</span>
-          <span class="sep">·</span>
-          <span><kbd>T</kbd> Time</span>
-          <span class="sep">·</span>
-          <span><kbd>V</kbd> Weather</span>
-          <span class="sep">·</span>
-          <span><kbd>R</kbd> Reset</span>
-        </div>
-      </div>
-
-      <!-- Top-right live rotating minimap -->
-      <div id="minimap-wrap" class="minimap-wrap" title="Click or press Tab to expand map">
-        <canvas id="minimap-canvas"></canvas>
-        <div id="minimap-north" class="minimap-north">N</div>
-        <div class="minimap-hint">TAB</div>
-      </div>
-
-      <!-- Live Horizon Circuit Lap Timer (auto-shows on track) -->
-      <div id="lap-hud" class="lap-hud hidden">
-        <div class="lap-item"><span>LAP</span><b id="lap-count">1</b></div>
-        <div class="lap-item"><span>TIME</span><b id="lap-time">00:00.0</b></div>
-        <div class="lap-item"><span>BEST</span><b id="lap-best">--:--.-</b></div>
-        <div class="lap-item"><span>CP</span><b id="lap-cp">1/6</b></div>
-      </div>
-
-      <!-- Interactive Location Prompt (Dealership / Workshop / Fuel) -->
-      <button id="hud-interact-btn" class="interact-prompt hidden" type="button">
-        <kbd>E</kbd>
-        <div>
-          <div id="hud-interact-title" class="interact-title">Horizon Motors Dealership</div>
-          <div id="hud-interact-sub" class="interact-sub">Browse & Switch Vehicles</div>
-        </div>
-      </button>
-
-      <!-- Transient Status Toast -->
-      <div id="hud-toast" class="hud-toast hidden"></div>
-
-      <!-- Compact In-Game Vehicle Radio (bottom-left) -->
-      <div id="radio-widget" class="radio-widget">
-        <div class="radio-header">
-          <div class="radio-brand">
-            <span class="radio-dot"></span>
-            <span id="radio-station">HORIZON FM</span>
-            <span id="radio-count" class="radio-count">0/0</span>
-          </div>
-          <button id="radio-minimize" class="radio-min-btn" type="button">Hide</button>
-        </div>
-        <div id="radio-body" class="radio-body">
-          <div id="radio-title" class="radio-title">Loading songs…</div>
-          <div id="radio-artist" class="radio-artist">Horizon FM</div>
-          <div class="radio-controls">
-            <button id="radio-prev" class="radio-btn" type="button" aria-label="Previous Track">⏮</button>
-            <button id="radio-play" class="radio-btn radio-play-btn" type="button" aria-label="Play">▶</button>
-            <button id="radio-next" class="radio-btn" type="button" aria-label="Next Track">⏭</button>
-            <button id="radio-mute" class="radio-btn" type="button" aria-label="Mute">🔊</button>
-            <input
-              id="radio-volume"
-              class="radio-volume"
-              type="range"
-              min="0"
-              max="1"
-              step="0.02"
-              value="0.65"
-              aria-label="Radio Volume"
-            />
-          </div>
-        </div>
-      </div>
-
-      <div class="hud-bottom-right">
-        <div class="mode-switcher" role="group" aria-label="Driving Mode">
-          <button type="button" class="mode-btn active" data-drive-mode="NORMAL">NORMAL <small>M</small></button>
-          <button type="button" class="mode-btn" data-drive-mode="SPORT">SPORT <small>B</small></button>
-          <button type="button" class="mode-btn" data-drive-mode="RACE">RACE <small>N</small></button>
-        </div>
+      <!-- Top-Left: Speedometer -->
+      <div class="hud-speedometer">
         <div class="telemetry-cluster">
           <div class="gear-box">
             <span class="telemetry-label">GEAR</span>
@@ -168,18 +72,171 @@
           </div>
         </div>
       </div>
-      <!-- Mobile Multi-Touch Driving Controls -->
-      <div id="touch-controls" class="touch-controls" aria-hidden="true">
-        <div class="touch-steer-pad">
-          <button id="touch-left" class="touch-btn touch-steer-btn" type="button" aria-label="Steer Left">◀</button>
-          <button id="touch-right" class="touch-btn touch-steer-btn" type="button" aria-label="Steer Right">▶</button>
+
+      <!-- Top-Right: Menu button (left of map) + Live rotating minimap -->
+      <div class="hud-top-right">
+        <button
+          id="hud-menu-btn"
+          class="hud-menu-btn"
+          type="button"
+          aria-expanded="false"
+          aria-controls="hud-menu-panel"
+          aria-label="Toggle Menu"
+          title="Menu & Info"
+        >
+          <span class="menu-icon" aria-hidden="true">☰</span>
+          <span class="menu-label">MENU</span>
+        </button>
+
+        <div id="minimap-wrap" class="minimap-wrap" title="Click or press Tab to expand map">
+          <canvas id="minimap-canvas"></canvas>
+          <div id="minimap-north" class="minimap-north">N</div>
+          <div class="minimap-hint">TAB</div>
+        </div>
+      </div>
+
+      <!-- Collapsible Menu Panel: holds all info, badges, actions, perf & controls -->
+      <div id="hud-menu-panel" class="hud-menu-panel hidden" role="dialog" aria-label="Game Menu">
+        <div class="menu-header">
+          <div class="menu-brand">HORIZON<span>DRIVE</span></div>
+          <button id="hud-menu-close" class="menu-close-btn" type="button" aria-label="Close Menu">✕</button>
         </div>
 
-        <div class="touch-right-cluster">
+        <div class="menu-info-grid">
+          <div class="menu-stat">
+            <span>ZONE</span>
+            <b id="hud-zone" class="val-zone">CITY CENTER</b>
+          </div>
+          <div class="menu-stat">
+            <span>SURFACE</span>
+            <b id="hud-surface" class="val-surface">ASPHALT</b>
+          </div>
+          <div class="menu-stat">
+            <span>CREDITS</span>
+            <b id="hud-credits" class="val-cr">125,000 CR</b>
+          </div>
+          <div class="menu-stat">
+            <span>TIME / SKY</span>
+            <b id="hud-env" class="val-env">16:30 · CLEAR</b>
+          </div>
+          <div class="menu-stat">
+            <span>CAMERA</span>
+            <b id="hud-cam-mode" class="val-cam">CAM: CHASE</b>
+          </div>
+          <div class="menu-stat">
+            <span>DRIVE MODE</span>
+            <b id="hud-drive-mode" class="val-mode" data-mode="NORMAL">MODE: NORMAL</b>
+          </div>
+        </div>
+
+        <div class="menu-section-label">DRIVING MODE</div>
+        <div class="mode-switcher" role="group" aria-label="Driving Mode">
+          <button type="button" class="mode-btn active" data-drive-mode="NORMAL">NORMAL <small>M</small></button>
+          <button type="button" class="mode-btn" data-drive-mode="SPORT">SPORT <small>B</small></button>
+          <button type="button" class="mode-btn" data-drive-mode="RACE">RACE <small>N</small></button>
+        </div>
+
+        <div class="menu-section-label">QUICK ACTIONS</div>
+        <div class="menu-actions-grid">
+          <button id="hud-gfx" class="badge badge-gfx" type="button" title="Cycle Graphics Quality">GFX: HIGH</button>
+          <button id="hud-dealer-btn" class="badge badge-dealer" type="button" title="Visit Dealership & Switch Cars">CARS</button>
+          <button id="hud-track-btn" class="badge badge-track" type="button" title="Teleport to Horizon Circuit Race Track">TRACK</button>
+          <button id="touch-toggle-btn" class="badge badge-touch" type="button" title="Toggle On-Screen Touch Controls" aria-pressed="false">TOUCH: OFF</button>
+          <button id="hud-time-btn" class="badge badge-util" type="button" title="Cycle Time Preset">TIME (T)</button>
+          <button id="hud-weather-btn" class="badge badge-util" type="button" title="Cycle Weather">WEATHER (V)</button>
+          <button id="hud-cam-btn" class="badge badge-util" type="button" title="Switch Camera">CAMERA (C)</button>
+          <button id="hud-reset-btn" class="badge badge-util" type="button" title="Reset Vehicle">RESET (R)</button>
+        </div>
+
+        <div id="hud-perf" class="badge badge-perf menu-perf" title="Press P to toggle performance overlay">FPS -- · DC -- · --k TRI</div>
+
+        <div class="controls-hint">
+          <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / Arrows</span> Drive
+          <span class="sep">·</span>
+          <span><kbd>Space</kbd> Handbrake</span>
+          <span class="sep">·</span>
+          <span><kbd>M</kbd>/<kbd>B</kbd>/<kbd>N</kbd> Mode</span>
+          <span class="sep">·</span>
+          <span><kbd>C</kbd> Camera</span>
+          <span class="sep">·</span>
+          <span><kbd>Tab</kbd> Map</span>
+          <span class="sep">·</span>
+          <span><kbd>E</kbd> Interact</span>
+          <span class="sep">·</span>
+          <span><kbd>T</kbd> Time</span>
+          <span class="sep">·</span>
+          <span><kbd>V</kbd> Weather</span>
+          <span class="sep">·</span>
+          <span><kbd>R</kbd> Reset</span>
+        </div>
+      </div>
+
+      <!-- Live Horizon Circuit Lap Timer (auto-shows on track) -->
+      <div id="lap-hud" class="lap-hud hidden">
+        <div class="lap-item"><span>LAP</span><b id="lap-count">1</b></div>
+        <div class="lap-item"><span>TIME</span><b id="lap-time">00:00.0</b></div>
+        <div class="lap-item"><span>BEST</span><b id="lap-best">--:--.-</b></div>
+        <div class="lap-item"><span>CP</span><b id="lap-cp">1/6</b></div>
+      </div>
+
+      <!-- Interactive Location Prompt (Dealership / Workshop / Fuel) -->
+      <button id="hud-interact-btn" class="interact-prompt hidden" type="button">
+        <kbd>E</kbd>
+        <div>
+          <div id="hud-interact-title" class="interact-title">Horizon Motors Dealership</div>
+          <div id="hud-interact-sub" class="interact-sub">Browse & Switch Vehicles</div>
+        </div>
+      </button>
+
+      <!-- Transient Status Toast -->
+      <div id="hud-toast" class="hud-toast hidden"></div>
+
+      <!-- Seamless In-Game Vehicle Radio (bottom-right) -->
+      <div id="radio-widget" class="radio-widget">
+        <div class="radio-meta">
+          <div class="radio-station-row">
+            <span class="radio-dot"></span>
+            <span id="radio-station">HORIZON FM</span>
+            <span id="radio-count" class="radio-count">0/0</span>
+            <button id="radio-minimize" class="radio-min-btn" type="button" aria-label="Hide Radio">−</button>
+          </div>
+          <div id="radio-title" class="radio-title">Loading songs…</div>
+          <div id="radio-artist" class="radio-artist">Horizon FM</div>
+        </div>
+        <div id="radio-body" class="radio-body">
+          <div class="radio-controls">
+            <button id="radio-prev" class="radio-btn" type="button" aria-label="Previous Track">⏮</button>
+            <button id="radio-play" class="radio-btn radio-play-btn" type="button" aria-label="Play">▶</button>
+            <button id="radio-next" class="radio-btn" type="button" aria-label="Next Track">⏭</button>
+            <button id="radio-mute" class="radio-btn" type="button" aria-label="Mute">🔊</button>
+            <input
+              id="radio-volume"
+              class="radio-volume"
+              type="range"
+              min="0"
+              max="1"
+              step="0.02"
+              value="0.65"
+              aria-label="Radio Volume"
+            />
+          </div>
+        </div>
+      </div>
+
+      <!-- Mobile Multi-Touch Driving Controls -->
+      <div id="touch-controls" class="touch-controls" aria-hidden="true">
+        <div class="touch-left-cluster">
           <div class="touch-actions-row">
             <button id="touch-camera" class="touch-btn touch-action-btn" type="button" aria-label="Switch Camera">CAM</button>
             <button id="touch-reset" class="touch-btn touch-action-btn" type="button" aria-label="Reset Car">RST</button>
           </div>
+          <div class="touch-steer-pad">
+            <button id="touch-left" class="touch-btn touch-steer-btn" type="button" aria-label="Steer Left">◀</button>
+            <button id="touch-right" class="touch-btn touch-steer-btn" type="button" aria-label="Steer Right">▶</button>
+          </div>
+        </div>
+
+        <div class="touch-right-cluster">
           <div class="touch-pedals-pad">
             <button id="touch-handbrake" class="touch-btn touch-pedal-btn touch-hb-btn" type="button" aria-label="Handbrake">HB</button>
             <button id="touch-brake" class="touch-btn touch-pedal-btn touch-brake-btn" type="button" aria-label="Brake or Reverse">BRAKE</button>

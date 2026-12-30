@@ -44,11 +44,11 @@ export const ZONES = [
  * Roads terminate cleanly at `outerR - 0.5m` (never cutting through the center island!).
  */
 export const ROUNDABOUTS = [
-  { id: 'rb_city_north', name: 'Harbor Gateway Rotary', x: 0, z: 215, innerR: 13, outerR: 28, width: 15, baseY: 1.8 },
+  { id: 'rb_city_north', name: 'Harbor Gateway Rotary', x: 0, z: 215, innerR: 13, outerR: 31, width: 18, baseY: 1.8 },
   { id: 'rb_sakura', name: 'Sakura Valley Rotary', x: -520, z: -260, innerR: 12, outerR: 26, width: 14, baseY: 3.4 },
-  { id: 'rb_coastal', name: 'Bayshore Rotary', x: 840, z: -180, innerR: 14, outerR: 30, width: 16, baseY: 2.6 },
+  { id: 'rb_coastal', name: 'Bayshore Rotary', x: 840, z: -180, innerR: 14, outerR: 32, width: 18, baseY: 2.6 },
   { id: 'rb_island', name: 'Emerald Island Circle', x: 1520, z: 320, innerR: 12, outerR: 25, width: 13, baseY: 2.6 },
-  { id: 'rb_foothill', name: 'Alpine Hub Rotary', x: 0, z: -1080, innerR: 15, outerR: 32, width: 17, baseY: 10.5 },
+  { id: 'rb_foothill', name: 'Alpine Hub Rotary', x: 0, z: -1080, innerR: 15, outerR: 35, width: 20, baseY: 10.5 },
 ];
 
 // Wide unobstructed steel expressway portals (never block lanes!)
@@ -68,24 +68,34 @@ function smoothstep(e0, e1, x) {
  * directly at the roundabout ring center and are auto-trimmed to `outerR - 0.8m`.
  */
 const RAW_ROADS = [
-  // --- 1. HARBOR CITY ARTERIAL GRID (Anchored cleanly around spawn 0,540) ---
-  { id: 'city_harbor_blvd', type: 'city', design: 'arterial', width: 18, lanes: 4, layer: 2, closed: false, pts: [[-240, 620], [0, 620], [240, 620], [420, 600]] },
-  { id: 'city_sakura_ave', type: 'city', design: 'arterial', width: 18, lanes: 4, layer: 2, closed: false, pts: [[-240, 460], [0, 460], [240, 460], [460, 430]] },
-  { id: 'city_north_ring', type: 'city', design: 'arterial', width: 16, lanes: 4, layer: 2, closed: false, pts: [[-260, 300], [0, 300], [260, 300]] },
+  // --- 1. EXPANDED HARBOR CITY MANHATTAN GRID (Cleanly spaced around spawn 0,540 & landmarks) ---
+  { id: 'city_harbor_blvd', type: 'city', design: 'arterial', width: 20, lanes: 4, layer: 2, closed: false, pts: [[-260, 620], [-180, 620], [0, 620], [180, 620], [270, 620], [370, 620]] },
+  { id: 'city_sakura_ave', type: 'city', design: 'arterial', width: 20, lanes: 4, layer: 2, closed: false, pts: [[-260, 460], [-180, 460], [0, 460], [180, 460], [270, 460], [370, 460], [495, 435]] },
+  { id: 'city_north_ring', type: 'city', design: 'arterial', width: 18, lanes: 4, layer: 2, closed: false, pts: [[-260, 300], [-180, 300], [0, 300], [180, 300], [270, 300], [370, 300]] },
+  { id: 'city_downtown_south', type: 'city', design: 'arterial', width: 18, lanes: 4, layer: 2, closed: false, pts: [[-260, 695], [-180, 695], [0, 695], [180, 695], [270, 695], [370, 695]] },
 
-  { id: 'city_west_ave', type: 'city', design: 'arterial', width: 16, lanes: 2, layer: 2, closed: false, pts: [[-180, 620], [-180, 460], [-180, 300]] },
-  { id: 'city_center_ave', type: 'city', design: 'arterial', width: 18, lanes: 4, layer: 2, closed: false, pts: [[0, 620], [0, 460], [0, 300], [0, 215]] },
-  { id: 'city_east_ave', type: 'city', design: 'arterial', width: 16, lanes: 2, layer: 2, closed: false, pts: [[180, 620], [180, 460], [180, 300]] },
+  // Midtown cross-streets on West & East wings (keeps central Workshop/Dealership/Fuel blocks intact!)
+  { id: 'city_west_cross_n', type: 'city', design: 'arterial', width: 14, lanes: 2, layer: 2, closed: false, pts: [[-260, 385], [-180, 385]] },
+  { id: 'city_west_cross_s', type: 'city', design: 'arterial', width: 14, lanes: 2, layer: 2, closed: false, pts: [[-260, 540], [-180, 540]] },
+  { id: 'city_east_cross_n', type: 'city', design: 'arterial', width: 14, lanes: 2, layer: 2, closed: false, pts: [[180, 385], [270, 385], [370, 385]] },
+  { id: 'city_east_cross_s', type: 'city', design: 'arterial', width: 14, lanes: 2, layer: 2, closed: false, pts: [[180, 540], [270, 540], [370, 540]] },
 
-  // Waterfront Pier Loop (cleanly starts south of Harbor Blvd at 620)
-  { id: 'harbor_pier_road', type: 'city', design: 'arterial', width: 15, lanes: 2, layer: 2, closed: false, pts: [[0, 620], [0, 820], [160, 860], [290, 820], [320, 610]] },
+  { id: 'city_west_blvd', type: 'city', design: 'arterial', width: 16, lanes: 2, layer: 2, closed: false, pts: [[-260, 695], [-260, 620], [-260, 540], [-260, 460], [-260, 385], [-260, 300]] },
+  { id: 'city_west_ave', type: 'city', design: 'arterial', width: 16, lanes: 2, layer: 2, closed: false, pts: [[-180, 695], [-180, 620], [-180, 540], [-180, 460], [-180, 385], [-180, 300]] },
+  { id: 'city_center_ave', type: 'city', design: 'arterial', width: 20, lanes: 4, layer: 2, closed: false, pts: [[0, 695], [0, 620], [0, 460], [0, 300], [0, 215]] },
+  { id: 'city_east_ave', type: 'city', design: 'arterial', width: 16, lanes: 2, layer: 2, closed: false, pts: [[180, 695], [180, 620], [180, 540], [180, 460], [180, 385], [180, 300]] },
+  { id: 'city_east_blvd', type: 'city', design: 'arterial', width: 16, lanes: 2, layer: 2, closed: false, pts: [[270, 695], [270, 620], [270, 540], [270, 460], [270, 385], [270, 300]] },
+  { id: 'city_far_east_ave', type: 'city', design: 'arterial', width: 16, lanes: 2, layer: 2, closed: false, pts: [[370, 695], [370, 620], [370, 540], [370, 460], [370, 385], [370, 300]] },
 
-  // --- 2. CENTRAL 6-LANE DIVIDED EXPRESSWAY ---
+  // Waterfront Pier Loop (cleanly departs South Downtown at z=695)
+  { id: 'harbor_pier_road', type: 'city', design: 'arterial', width: 16, lanes: 2, layer: 2, closed: false, pts: [[0, 695], [0, 825], [160, 865], [295, 825], [320, 695]] },
+
+  // --- 2. BROADENED CENTRAL 6-LANE DIVIDED EXPRESSWAY (34m carriageway!) ---
   {
     id: 'express_central',
     type: 'highway',
     design: 'expressway',
-    width: 26,
+    width: 34,
     lanes: 6,
     layer: 4,
     closed: false,
@@ -100,20 +110,20 @@ const RAW_ROADS = [
     ],
   },
 
-  // --- 3. EASTERN GRAND COASTAL BAYSHORE EXPRESSWAY ---
+  // --- 3. BROADENED EASTERN GRAND COASTAL BAYSHORE EXPRESSWAY (34m / 32m!) ---
   {
     id: 'express_coastal_east',
     type: 'highway',
     design: 'expressway',
-    width: 26,
+    width: 34,
     lanes: 6,
     layer: 4,
     closed: false,
     median: true,
     pts: [
-      [260, 300],
-      [480, 210],
-      [690, 75],
+      [370, 300],
+      [560, 195],
+      [730, 40],
       [840, -180],
     ],
   },
@@ -121,8 +131,8 @@ const RAW_ROADS = [
     id: 'express_coastal_north',
     type: 'highway',
     design: 'expressway',
-    width: 24,
-    lanes: 4,
+    width: 32,
+    lanes: 6,
     layer: 4,
     closed: false,
     median: true,
@@ -141,19 +151,19 @@ const RAW_ROADS = [
     id: 'coastal_south_link',
     type: 'city',
     design: 'arterial',
-    width: 16,
+    width: 18,
     lanes: 4,
     layer: 2,
     closed: false,
-    pts: [[420, 600], [640, 500], [790, 290], [840, 60], [840, -180]],
+    pts: [[370, 620], [580, 560], [775, 320], [840, 60], [840, -180]],
   },
 
-  // --- 4. GRAND COASTAL SUSPENSION BRIDGE -> EMERALD ISLAND ---
+  // --- 4. GRAND COASTAL SUSPENSION BRIDGE -> EMERALD ISLAND (24m wide!) ---
   {
     id: 'se_island_bridge',
     type: 'highway',
     design: 'bridge',
-    width: 18,
+    width: 24,
     lanes: 4,
     layer: 4,
     closed: false,
@@ -181,12 +191,12 @@ const RAW_ROADS = [
     ],
   },
 
-  // --- 5. WESTERN GRAND HORIZON EXPRESSWAY ---
+  // --- 5. BROADENED WESTERN GRAND HORIZON EXPRESSWAY (34m carriageway!) ---
   {
     id: 'express_west_ring',
     type: 'highway',
     design: 'expressway',
-    width: 26,
+    width: 34,
     lanes: 6,
     layer: 4,
     closed: false,
@@ -204,12 +214,12 @@ const RAW_ROADS = [
     ],
   },
 
-  // Far-West Outer Canyon / Coastal Highway Loop
+  // Far-West Outer Canyon / Coastal Highway Loop (24m wide!)
   {
     id: 'highway_far_west_loop',
     type: 'highway',
     design: 'coastal',
-    width: 18,
+    width: 24,
     lanes: 4,
     layer: 3,
     closed: false,
@@ -341,7 +351,7 @@ const RAW_ROADS = [
     lanes: 2,
     layer: 0,
     closed: false,
-    pts: [[460, 430], [720, 620], [920, 560], [1020, 260], [840, 60]],
+    pts: [[495, 435], [740, 625], [930, 560], [1020, 260], [840, 60]],
   },
   {
     id: 'dirt_valley_timber',
@@ -365,7 +375,7 @@ const RAW_ROADS = [
   },
 
   // --- 9. CIRCUIT ACCESS & HORIZON CIRCUIT GP TRACK ---
-  { id: 'circuit_access', type: 'city', design: 'arterial', width: 14, lanes: 2, layer: 2, closed: false, pts: [[-240, 460], [-295, 460], [-345, 460]] },
+  { id: 'circuit_access', type: 'city', design: 'arterial', width: 14, lanes: 2, layer: 2, closed: false, pts: [[-260, 460], [-305, 460], [-345, 460]] },
   {
     id: 'horizon_circuit',
     type: 'highway',
@@ -658,13 +668,30 @@ export const ROAD_SEGMENTS = ROAD_PATHS.map((rp) => ({
 }));
 
 export const INTERSECTIONS = [
-  { id: 'int_c_s0', x: 0, z: 620, hasLights: false },
+  { id: 'int_c_s0', x: 0, z: 620, hasLights: true },
   { id: 'int_c_mid', x: 0, z: 460, hasLights: true },
   { id: 'int_c_n0', x: 0, z: 300, hasLights: true },
   { id: 'int_c_w_mid', x: -180, z: 460, hasLights: true },
   { id: 'int_c_e_mid', x: 180, z: 460, hasLights: true },
   { id: 'int_c_wn', x: -180, z: 300, hasLights: false },
   { id: 'int_c_en', x: 180, z: 300, hasLights: false },
+  { id: 'int_c_ws', x: -180, z: 620, hasLights: false },
+  { id: 'int_c_es', x: 180, z: 620, hasLights: true },
+  { id: 'int_c_e2_mid', x: 270, z: 460, hasLights: true },
+  { id: 'int_c_e2_n', x: 270, z: 300, hasLights: false },
+  { id: 'int_c_e2_s', x: 270, z: 620, hasLights: false },
+  { id: 'int_c_e3_mid', x: 370, z: 460, hasLights: false },
+  { id: 'int_c_w2_mid', x: -260, z: 460, hasLights: false },
+  { id: 'int_c_sd_0', x: 0, z: 695, hasLights: false },
+  { id: 'int_c_sd_e', x: 180, z: 695, hasLights: false },
+  { id: 'int_c_sd_w', x: -180, z: 695, hasLights: false },
+  { id: 'int_c_sd_e2', x: 270, z: 695, hasLights: false },
+  { id: 'int_c_e_xn', x: 270, z: 385, hasLights: false },
+  { id: 'int_c_e_xs', x: 270, z: 540, hasLights: false },
+  { id: 'int_c_e1_xn', x: 180, z: 385, hasLights: false },
+  { id: 'int_c_e1_xs', x: 180, z: 540, hasLights: false },
+  { id: 'int_c_w1_xn', x: -180, z: 385, hasLights: false },
+  { id: 'int_c_w1_xs', x: -180, z: 540, hasLights: false },
   { id: 'int_rb_city', x: 0, z: 215, hasLights: false },
   { id: 'int_rb_sakura', x: -520, z: -260, hasLights: false },
   { id: 'int_rb_coast', x: 840, z: -180, hasLights: false },
@@ -677,6 +704,9 @@ export const LANDMARKS = [
   { id: 'horizon_circuit', type: 'circuit', name: 'Horizon Circuit', x: -345, z: 460, zone: 'circuit', color: '#f43f5e' },
   { id: 'fuel_city', type: 'fuel', name: 'Apex Fuel Station', x: 85, z: 380, zone: 'city', color: '#38bdf8' },
   { id: 'bistro_city', type: 'shop', name: 'Sakura Bistro', x: -85, z: 380, zone: 'city', color: '#f472b6' },
+  { id: 'empire_tower', type: 'scenic', name: 'Empire Horizon Tower', x: 225, z: 342, zone: 'city', color: '#fbbf24' },
+  { id: 'cafe_midtown', type: 'shop', name: 'Manhattan Espresso', x: 225, z: 500, zone: 'city', color: '#f472b6' },
+  { id: 'cafe_waterfront', type: 'shop', name: 'Harbor Roastery', x: 90, z: 658, zone: 'city', color: '#38bdf8' },
   { id: 'harbor_pier', type: 'scenic', name: 'Harbor Port Pier', x: 160, z: 855, zone: 'city', color: '#22d3ee' },
   { id: 'rb_city', type: 'scenic', name: 'Gateway Rotary', x: 0, z: 215, zone: 'city', color: '#eab308' },
   { id: 'exchange_village', type: 'exchange', name: 'Sakura Exchange', x: -520, z: -360, zone: 'village', color: '#10b981' },

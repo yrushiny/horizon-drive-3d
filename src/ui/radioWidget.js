@@ -35,7 +35,8 @@ export class RadioWidget {
       this.minimized = !this.minimized;
       this.root?.classList.toggle('minimized', this.minimized);
       if (this.minBtn) {
-        this.minBtn.textContent = this.minimized ? 'Expand' : 'Hide';
+        this.minBtn.textContent = this.minimized ? '♪' : '−';
+        this.minBtn.setAttribute('aria-label', this.minimized ? 'Expand Radio' : 'Hide Radio');
       }
     });
   }

@@ -217,8 +217,9 @@ export class WorldOptimizer {
    * - Multi-tier distance LOD with hysteresis (smooth transitions, zero popping!)
    * - Progressive chunk visibility streaming (preserves all physics & traffic AI!)
    */
-  update(playerPos, profileId = 'HIGH', waterSystem = null, trafficAgents = null) {
+  update(playerPos, profileId = 'HIGH', waterSystem = null, trafficAgents = null, isMobile = false) {
     const cfg = OPTIMIZER_BUDGETS[profileId] || OPTIMIZER_BUDGETS.HIGH;
+    const mScale = isMobile ? 0.78 : 1.0;
     const cam = this.camera;
     cam.updateMatrixWorld();
     _projScreenMatrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
@@ -322,10 +323,10 @@ export class WorldOptimizer {
     }
 
     // 3. Spatial Foliage Chunks: Per-Chunk Frustum + Distance + Shadow LOD + Occlusion
-    const treeSq = cfg.treeDist * cfg.treeDist;
-    const trunkSq = cfg.trunkDist * cfg.trunkDist;
-    const detailSq = cfg.detailDist * cfg.detailDist;
-    const shadowSq = cfg.shadowDist * cfg.shadowDist;
+    const treeSq = (cfg.treeDist * mScale) * (cfg.treeDist * mScale);
+    const trunkSq = (cfg.trunkDist * mScale) * (cfg.trunkDist * mScale);
+    const detailSq = (cfg.detailDist * mScale) * (cfg.detailDist * mScale);
+    const shadowSq = (cfg.shadowDist * mScale) * (cfg.shadowDist * mScale);
 
     for (let i = 0; i < this.foliageChunks.length; i++) {
       const fc = this.foliageChunks[i];
@@ -379,7 +380,8 @@ export class WorldOptimizer {
 
     // 4. Traffic Visual Frustum + Distance Culling (Physics & AI continue uninterrupted!)
     if (trafficAgents) {
-      const trSq = cfg.trafficDist * cfg.trafficDist;
+      const trDist = cfg.trafficDist * mScale;
+      const trSq = trDist * trDist;
       for (let i = 0; i < trafficAgents.length; i++) {
         const ag = trafficAgents[i];
         const m = ag.meshInfo;

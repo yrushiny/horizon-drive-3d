@@ -7,6 +7,7 @@ import {
   applyWorldMacroVariation,
   createBuildingPBRMaps,
   createGroundPBRMaps,
+  createPaverSidewalkPBRMaps,
   createRoadPBRMaps,
 } from './pbrTextures.js';
 import { createHighwaySignTexture } from './textures.js';
@@ -106,9 +107,25 @@ function applyValeRoadShader(material) {
   material.customProgramCacheKey = () => 'vale_road_camber_puddle_beam_v1';
 }
 
+function createWarmLampPoolTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+  g.addColorStop(0, 'rgba(255, 198, 108, 0.52)');
+  g.addColorStop(0.45, 'rgba(255, 178, 82, 0.24)');
+  g.addColorStop(1, 'rgba(255, 160, 60, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /**
- * Baked alpha-blended fallen cherry blossom petal carpet texture (inspired by
- * forza-horizon-6.webp & Vale's leafLitter() single-pass technique!).
+ * Dense pastel blush-pink & cream cherry blossom shoulder drifts (Image 7!).
+ * Piles blossoms naturally along both edges while leaving clean dark tire tracks down the center.
  */
 function createFallenPetalCarpetTexture() {
   const size = 512;
@@ -124,21 +141,27 @@ function createFallenPetalCarpetTexture() {
     return s / 4294967296;
   };
 
-  for (let i = 0; i < 1650; i++) {
-    // Concentrate petals more densely near both road shoulders (realistic drift!)
+  for (let i = 0; i < 4800; i++) {
+    // Heavily hug left & right gutters, keeping center wheel paths dark charcoal tarmac
     const u = rand();
-    const edgeBias = u < 0.42 ? Math.pow(rand(), 1.8) * 0.40 : u < 0.84 ? 1 - Math.pow(rand(), 1.8) * 0.40 : rand();
-    const px = edgeBias * size;
+    let px;
+    if (u < 0.45) {
+      px = Math.pow(rand(), 2.2) * 0.36 * size;
+    } else if (u < 0.90) {
+      px = (1 - Math.pow(rand(), 2.2) * 0.36) * size;
+    } else {
+      px = rand() * size;
+    }
     const py = rand() * size;
-    const rx = 2.2 + rand() * 3.8;
-    const ry = 1.4 + rand() * 2.4;
+    const rx = 1.0 + rand() * 2.1;
+    const ry = 0.65 + rand() * 1.3;
     const pick = rand();
     ctx.fillStyle =
-      pick > 0.66
-        ? 'rgba(255, 240, 246, 0.85)'
-        : pick > 0.30
-          ? 'rgba(251, 207, 232, 0.82)'
-          : 'rgba(244, 114, 182, 0.72)';
+      pick > 0.56
+        ? 'rgba(255, 245, 248, 0.86)'
+        : pick > 0.22
+          ? 'rgba(250, 218, 232, 0.84)'
+          : 'rgba(239, 178, 206, 0.78)';
     ctx.save();
     ctx.translate(px, py);
     ctx.rotate(rand() * Math.PI);
@@ -499,25 +522,115 @@ export function buildOpenWorld(scene, RAPIER, world, maxAnisotropy) {
     }
   }
 
-  // Sidewalk blocks (skipping roundabout footprints)
-  const sidewalkPBR = createGroundPBRMaps('gravel', 10, 10, maxAnisotropy);
+  // Interlocking stone/brick paver sidewalk blocks + rounded granite curbs, bollards & hedges (Image 3!)
+  const sidewalkPBR = createPaverSidewalkPBRMaps(24, 22, maxAnisotropy);
   const sidewalkMat = new THREE.MeshStandardMaterial({
-    color: 0x9aa0a3,
+    color: 0xd8d2c8,
     map: sidewalkPBR.map,
     normalMap: sidewalkPBR.normalMap,
-    normalScale: new THREE.Vector2(0.22, 0.22),
-    roughness: 0.95,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: sidewalkPBR.roughnessMap,
+    aoMap: sidewalkPBR.aoMap,
+    aoMapIntensity: 0.65,
+    roughness: 0.94,
     metalness: 0.0,
   });
-  for (const bc of [
-    { x: -90, z: 540 }, { x: 90, z: 540 },
-    { x: -90, z: 380 }, { x: 90, z: 380 },
-  ]) {
+  const curbGraniteMat = new THREE.MeshStandardMaterial({ color: 0x9ca0a4, roughness: 0.88, metalness: 0.02 });
+  const bollardMat = new THREE.MeshStandardMaterial({ color: 0x20262e, metalness: 0.72, roughness: 0.36 });
+  const hedgeMat = new THREE.MeshStandardMaterial({ color: 0x2e5026, roughness: 0.94 });
+
+  const cityBlocks = [
+    // Core 4 landmark blocks (Dealership, Workshop, Fuel, Sakura Bistro, Skyscrapers)
+    { x: -91, z: 540, w: 152, d: 134, hedge: true },
+    { x: 91, z: 540, w: 152, d: 134, hedge: true },
+    { x: -91, z: 380, w: 152, d: 134, hedge: true },
+    { x: 91, z: 380, w: 152, d: 134, hedge: true },
+    // South Downtown waterfront strip (between z=620 and z=695)
+    { x: -91, z: 658, w: 152, d: 52, hedge: false },
+    { x: 91, z: 658, w: 152, d: 52, hedge: false },
+    { x: -220, z: 658, w: 60, d: 52, hedge: false },
+    { x: 225, z: 658, w: 70, d: 52, hedge: false },
+    { x: 320, z: 658, w: 80, d: 52, hedge: false },
+    // West Midtown blocks (x between -260 and -180)
+    { x: -220, z: 342, w: 60, d: 64, hedge: false },
+    { x: -220, z: 422, w: 60, d: 54, hedge: false },
+    { x: -220, z: 500, w: 60, d: 58, hedge: false },
+    { x: -220, z: 580, w: 60, d: 58, hedge: false },
+    // East Midtown inner blocks (x between 180 and 270)
+    { x: 225, z: 342, w: 70, d: 64, hedge: false },
+    { x: 225, z: 422, w: 70, d: 54, hedge: false },
+    { x: 225, z: 500, w: 70, d: 58, hedge: false },
+    { x: 225, z: 580, w: 70, d: 58, hedge: false },
+    // East Midtown outer blocks (x between 270 and 370)
+    { x: 320, z: 342, w: 80, d: 64, hedge: false },
+    { x: 320, z: 422, w: 80, d: 54, hedge: false },
+    { x: 320, z: 500, w: 80, d: 58, hedge: false },
+    { x: 320, z: 580, w: 80, d: 58, hedge: false },
+  ];
+  const bollardPts = [];
+  const hedgeSegments = [];
+
+  for (const bc of cityBlocks) {
     const sy = 1.8;
-    const sw = new THREE.Mesh(new THREE.BoxGeometry(156, 0.14, 136), sidewalkMat);
+    const hw = bc.w * 0.5;
+    const hd = bc.d * 0.5;
+    const sw = new THREE.Mesh(new THREE.BoxGeometry(bc.w, 0.14, bc.d), sidewalkMat);
     sw.position.set(bc.x, sy - 0.04, bc.z);
     sw.receiveShadow = true;
     scene.add(sw);
+
+    // Light granite curb framing all 4 edges of each paver sidewalk block
+    for (const s of [-1, 1]) {
+      const curbEW = new THREE.Mesh(new THREE.BoxGeometry(bc.w + 0.6, 0.18, 0.45), curbGraniteMat);
+      curbEW.position.set(bc.x, sy - 0.02, bc.z + s * (hd + 0.1));
+      curbEW.receiveShadow = true;
+      scene.add(curbEW);
+      const curbNS = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.18, bc.d + 0.6), curbGraniteMat);
+      curbNS.position.set(bc.x + s * (hw + 0.1), sy - 0.02, bc.z);
+      curbNS.receiveShadow = true;
+      scene.add(curbNS);
+    }
+
+    if (bc.hedge) {
+      for (let dx = -hw + 8; dx <= hw - 8; dx += 14) {
+        if (Math.abs(dx) < 16) continue;
+        bollardPts.push({ x: bc.x + dx, z: bc.z + hd - 1.4, y: sy + 0.03 });
+        bollardPts.push({ x: bc.x + dx, z: bc.z - hd + 1.4, y: sy + 0.03 });
+      }
+      for (const sz of [-hd + 11, hd - 11]) {
+        hedgeSegments.push({ x: bc.x - 42, z: bc.z + sz, y: sy + 0.48, w: 30, d: 1.5 });
+        hedgeSegments.push({ x: bc.x + 42, z: bc.z + sz, y: sy + 0.48, w: 30, d: 1.5 });
+      }
+    }
+  }
+
+  // Instanced cast-iron sidewalk bollards + trimmed boxwood hedges (only 2 draw calls!)
+  const tmpDummy = new THREE.Object3D();
+  if (bollardPts.length > 0) {
+    const bolGeo = new THREE.CylinderGeometry(0.11, 0.13, 0.88, 8);
+    const bolInst = new THREE.InstancedMesh(bolGeo, bollardMat, bollardPts.length);
+    bollardPts.forEach((bp, i) => {
+      tmpDummy.position.set(bp.x, bp.y + 0.44, bp.z);
+      tmpDummy.rotation.set(0, 0, 0);
+      tmpDummy.scale.set(1, 1, 1);
+      tmpDummy.updateMatrix();
+      bolInst.setMatrixAt(i, tmpDummy.matrix);
+    });
+    scene.add(bolInst);
+  }
+  if (hedgeSegments.length > 0) {
+    const hedgeGeo = new THREE.BoxGeometry(1, 0.92, 1);
+    const hedgeInst = new THREE.InstancedMesh(hedgeGeo, hedgeMat, hedgeSegments.length);
+    hedgeSegments.forEach((hs, i) => {
+      tmpDummy.position.set(hs.x, hs.y, hs.z);
+      tmpDummy.rotation.set(0, 0, 0);
+      tmpDummy.scale.set(hs.w, 1, hs.d);
+      tmpDummy.updateMatrix();
+      hedgeInst.setMatrixAt(i, tmpDummy.matrix);
+    });
+    hedgeInst.castShadow = true;
+    hedgeInst.receiveShadow = true;
+    scene.add(hedgeInst);
   }
 
   // --- 3. Multi-Part Buildings & Functional Locations ---
@@ -634,8 +747,9 @@ export function buildOpenWorld(scene, RAPIER, world, maxAnisotropy) {
   };
 
   const streetLights = [];
-  const barriers = [];
-  const medians = [];
+  const barrierRuns = [];
+  const medianRuns = [];
+  const barrierPosts = [];
   const placedBarrierPts = [];
 
   for (const road of ROAD_PATHS) {
@@ -648,7 +762,7 @@ export function buildOpenWorld(scene, RAPIER, world, maxAnisotropy) {
         const nz = p.tx;
         const sx = p.x + nx * (road.width * 0.5 + 1.6);
         const sz = p.z + nz * (road.width * 0.5 + 1.6);
-        if (!isBlockedByOtherRoad(sx, sz, road.id, 2.8)) {
+        if (!isBlockedByOtherRoad(sx, sz, road.id, 3.0)) {
           streetLights.push({ x: sx, z: sz, y: p.y ?? getTerrainHeight(sx, sz), yaw: Math.atan2(nx, nz) });
         }
       }
@@ -658,31 +772,27 @@ export function buildOpenWorld(scene, RAPIER, world, maxAnisotropy) {
         const nx = -p.tz;
         const nz = p.tx;
         if (road.type === 'highway') {
-          const sx = p.x - nx * (road.width * 0.5 + 2.5);
-          const sz = p.z - nz * (road.width * 0.5 + 2.5);
-          if (!isBlockedByOtherRoad(sx, sz, road.id, 3.2)) {
+          const sx = p.x - nx * (road.width * 0.5 + 2.8);
+          const sz = p.z - nz * (road.width * 0.5 + 2.8);
+          if (!isBlockedByOtherRoad(sx, sz, road.id, 3.5)) {
             streetLights.push({ x: sx, z: sz, y: p.y ?? getTerrainHeight(sx, sz), yaw: Math.atan2(-nx, -nz) });
           }
         }
       }
 
-      // Per-segment side guardrails & center Jersey medians with clean junction/intersection breaks!
-      for (let i = 0; i < pts.length - 1; i++) {
-        const a = pts[i];
-        const b = pts[i + 1];
-        const mx = (a.x + b.x) * 0.5;
-        const mz = (a.z + b.z) * 0.5;
-        const my = ((a.y ?? getTerrainHeight(a.x, a.z)) + (b.y ?? getTerrainHeight(b.x, b.z))) * 0.5;
-        const segLen = Math.hypot(b.x - a.x, b.z - a.z);
-        if (segLen < 0.5) continue;
-        const yaw = Math.atan2(b.x - a.x, b.z - a.z);
-        const anx = -a.tz;
-        const anz = a.tx;
-        const bnx = -b.tz;
-        const bnz = b.tx;
-        const bOff = road.width * 0.5 + 1.05;
-
-        for (const side of [-1, 1]) {
+      const bOff = road.width * 0.5 + 1.08;
+      // Continuous seamless side W-beam guardrail runs (split cleanly at junctions!)
+      for (const side of [-1, 1]) {
+        let activeRun = null;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const a = pts[i];
+          const b = pts[i + 1];
+          const segLen = Math.hypot(b.x - a.x, b.z - a.z);
+          if (segLen < 0.5) continue;
+          const anx = -a.tz;
+          const anz = a.tx;
+          const bnx = -b.tz;
+          const bnz = b.tx;
           const lax = a.x + anx * side * bOff;
           const laz = a.z + anz * side * bOff;
           const lbx = b.x + bnx * side * bOff;
@@ -690,97 +800,250 @@ export function buildOpenWorld(scene, RAPIER, world, maxAnisotropy) {
           const lmx = (lax + lbx) * 0.5;
           const lmz = (laz + lbz) * 0.5;
 
-          if (!isSegmentClear(lax, laz, lbx, lbz, road.id, 3.8)) continue;
-
-          // Also prevent two separate roads' guardrails from overlapping right next to each other
-          let collidesBarrier = false;
-          for (let k = 0; k < placedBarrierPts.length; k++) {
-            const pb = placedBarrierPts[k];
-            if (pb.roadId === road.id) continue;
-            const dx = lmx - pb.x;
-            const dz = lmz - pb.z;
-            if (dx * dx + dz * dz < 16) { // < 4m from another road's barrier
-              collidesBarrier = true;
-              break;
+          let blocked = !isSegmentClear(lax, laz, lbx, lbz, road.id, 4.2);
+          if (!blocked) {
+            for (let k = 0; k < placedBarrierPts.length; k++) {
+              const pb = placedBarrierPts[k];
+              if (pb.roadId === road.id) continue;
+              const dx = lmx - pb.x;
+              const dz = lmz - pb.z;
+              if (dx * dx + dz * dz < 20) {
+                blocked = true;
+                break;
+              }
             }
           }
-          if (collidesBarrier) continue;
 
-          barriers.push({ x: lmx, z: lmz, y: my, len: segLen + 0.25, yaw });
+          if (blocked) {
+            if (activeRun && activeRun.length >= 2) barrierRuns.push(activeRun);
+            activeRun = null;
+            continue;
+          }
+
           placedBarrierPts.push({ x: lmx, z: lmz, roadId: road.id });
+          const ya = (a.y ?? getTerrainHeight(a.x, a.z)) + 0.11;
+          const yb = (b.y ?? getTerrainHeight(b.x, b.z)) + 0.11;
+          if (!activeRun) {
+            activeRun = [{ x: lax, y: ya, z: laz, nx: anx * side, nz: anz * side }];
+            barrierPosts.push({ x: lax, y: ya, z: laz, yaw: Math.atan2(b.x - a.x, b.z - a.z) });
+          }
+          activeRun.push({ x: lbx, y: yb, z: lbz, nx: bnx * side, nz: bnz * side });
+          barrierPosts.push({ x: lbx, y: yb, z: lbz, yaw: Math.atan2(b.x - a.x, b.z - a.z) });
         }
+        if (activeRun && activeRun.length >= 2) barrierRuns.push(activeRun);
+      }
 
-        // Central concrete Jersey median divider with generous open breaks at EVERY junction/crossing!
-        if (road.median && isSegmentClear(a.x, a.z, b.x, b.z, road.id, 8.5)) {
-          medians.push({ x: mx, z: mz, y: my, len: segLen + 0.2, yaw });
+      // Continuous seamless flared concrete Jersey median runs (zero blocky gaps!)
+      if (road.median) {
+        let activeMed = null;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const a = pts[i];
+          const b = pts[i + 1];
+          const segLen = Math.hypot(b.x - a.x, b.z - a.z);
+          if (segLen < 0.5) continue;
+          const clear = isSegmentClear(a.x, a.z, b.x, b.z, road.id, 9.5);
+          if (!clear) {
+            if (activeMed && activeMed.length >= 2) medianRuns.push(activeMed);
+            activeMed = null;
+            continue;
+          }
+          const ya = (a.y ?? getTerrainHeight(a.x, a.z)) + 0.11;
+          const yb = (b.y ?? getTerrainHeight(b.x, b.z)) + 0.11;
+          if (!activeMed) {
+            activeMed = [{ x: a.x, y: ya, z: a.z, nx: -a.tz, nz: a.tx }];
+          }
+          activeMed.push({ x: b.x, y: yb, z: b.z, nx: -b.tz, nz: b.tx });
         }
+        if (activeMed && activeMed.length >= 2) medianRuns.push(activeMed);
       }
     }
   }
 
-  // Highway overhead directional signs
-  const addHighwayGantry = (x, z, yaw, topText, bottomText) => {
-    const gy = getTerrainHeight(x, z);
+  // Wide overhead highway gantry boards anchored PERPENDICULAR to each road spline!
+  // Both steel portal frame & green sign truss are explicitly BROADER than road.width!
+  const makeWideGantryTex = (topText, bottomText, laneCount) => {
+    const c = document.createElement('canvas');
+    c.width = 1024;
+    c.height = 192;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#0c5c39';
+    ctx.fillRect(0, 0, 1024, 192);
+    ctx.strokeStyle = '#f2f5f7';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(12, 12, 1000, 168);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 52px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif';
+    ctx.fillText(topText, 512, 74);
+    ctx.font = '600 34px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif';
+    ctx.fillStyle = '#d8f3dc';
+    ctx.fillText(bottomText, 512, 126);
+
+    // Crisp lane down-arrows spaced evenly across the full road span
+    const arrows = Math.max(2, Math.min(6, laneCount));
+    ctx.font = 'bold 34px sans-serif';
+    ctx.fillStyle = '#ffffff';
+    for (let i = 0; i < arrows; i++) {
+      const ax = 120 + (i / (arrows - 1 || 1)) * 784;
+      ctx.fillText('↓', ax, 166);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  };
+
+  const addRoadGantry = (roadId, fracT, topText, bottomText) => {
+    const road = ROAD_PATHS.find((r) => r.id === roadId);
+    if (!road || road.points.length < 3) return;
+    const idx = Math.max(1, Math.min(road.points.length - 2, Math.floor(road.points.length * fracT)));
+    const p = road.points[idx];
+    const prev = road.points[idx - 1];
+    const next = road.points[idx + 1];
+    const tLen = Math.hypot(next.x - prev.x, next.z - prev.z) || 1;
+    const tx = (next.x - prev.x) / tLen;
+    const tz = (next.z - prev.z) / tLen;
+    const yaw = Math.atan2(tx, tz);
+    const roadY = (p.y ?? getTerrainHeight(p.x, p.z)) + 0.11;
+
+    // Guaranteed broader than the full road carriageway on every single expressway!
+    const postOffset = road.width * 0.5 + 3.6;
+    const portalSpan = postOffset * 2;
+    const boardWidth = road.width + 2.4;
+
     const grp = new THREE.Group();
-    grp.position.set(x, gy, z);
+    grp.position.set(p.x, roadY, p.z);
     grp.rotation.y = yaw;
-    const gMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.4 });
+    const gMat = new THREE.MeshStandardMaterial({ color: 0x3b4856, metalness: 0.70, roughness: 0.36 });
+
     for (const side of [-1, 1]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.6, 8.2, 0.6), gMat);
-      post.position.set(side * 12.2, 4.1, 0);
+      const px = p.x + Math.cos(yaw) * side * postOffset;
+      const pz = p.z - Math.sin(yaw) * side * postOffset;
+      const groundY = getTerrainHeight(px, pz);
+      const legBottom = Math.min(0, groundY - roadY - 2.0);
+      const legH = 10.6 - legBottom;
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.85, legH, 0.85), gMat);
+      post.position.set(side * postOffset, legBottom + legH * 0.5, 0);
+      post.castShadow = true;
       grp.add(post);
 
-      // Solid gantry pillar collider
-      const px = x + Math.cos(yaw) * side * 12.2;
-      const pz = z - Math.sin(yaw) * side * 12.2;
-      addBoxCollider(px, gy + 4.1, pz, 0.35, 4.1, 0.35, 0.3, 0.15);
+      // Solid pillar collider placed safely outside road edges
+      addBoxCollider(px, roadY + legBottom + legH * 0.5, pz, 0.45, legH * 0.5, 0.45, 0.3, 0.15);
     }
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(25.2, 0.5, 0.5), gMat);
-    bar.position.set(0, 7.9, 0);
-    grp.add(bar);
-    const face = new THREE.Mesh(
-      new THREE.PlaneGeometry(11.5, 3.0),
-      new THREE.MeshStandardMaterial({ map: createHighwaySignTexture(topText, bottomText), roughness: 0.4 })
-    );
-    face.position.set(0, 7.6, 0.32);
-    grp.add(face);
-    const back = face.clone();
-    back.rotation.y = Math.PI;
-    back.position.set(0, 7.6, -0.32);
-    grp.add(back);
+
+    // Twin horizontal overhead steel truss beams spanning wider than road.width
+    const barTop = new THREE.Mesh(new THREE.BoxGeometry(portalSpan + 1.8, 0.55, 0.65), gMat);
+    barTop.position.set(0, 10.4, 0);
+    const barBot = new THREE.Mesh(new THREE.BoxGeometry(portalSpan + 1.8, 0.55, 0.65), gMat);
+    barBot.position.set(0, 7.2, 0);
+    grp.add(barTop, barBot);
+
+    // Wide green highway board spanning beyond carriageway width!
+    const boardTex = makeWideGantryTex(topText, bottomText, road.lanes || 6);
+    const boardMat = new THREE.MeshStandardMaterial({ map: boardTex, roughness: 0.38 });
+    const backBoard = new THREE.Mesh(new THREE.BoxGeometry(boardWidth, 3.6, 0.35), gMat);
+    backBoard.position.set(0, 8.8, 0);
+    backBoard.castShadow = true;
+    grp.add(backBoard);
+
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(boardWidth - 0.2, 3.45), boardMat);
+    face.position.set(0, 8.8, 0.20);
+    const backFace = face.clone();
+    backFace.rotation.y = Math.PI;
+    backFace.position.set(0, 8.8, -0.20);
+    grp.add(face, backFace);
     scene.add(grp);
   };
 
-  addHighwayGantry(0, 150, 0, '↑ EXPRESSWAY · ALPINE PASS', 'EXIT 1: SAKURA / COAST');
-  addHighwayGantry(0, -1010, 0, '↑ ALPINE TOUGE SUMMIT', 'ELEVATION 1,840M');
-  addHighwayGantry(840, -60, 0, '↑ BAYSHORE BRIDGE →', 'EMERALD ISLAND 1.2 KM');
-  addHighwayGantry(-960, 0, 0, '↑ HORIZON EXPRESSWAY', 'DOME & FAR-WEST LOOP');
+  addRoadGantry('express_central', 0.08, '↑ EXPRESSWAY · ALPINE PASS', 'EXIT 1: SAKURA / COAST');
+  addRoadGantry('express_central', 0.90, '↑ ALPINE TOUGE SUMMIT', 'ELEVATION 1,840M');
+  addRoadGantry('express_coastal_east', 0.45, '↑ BAYSHORE EXPRESSWAY', 'COASTAL ROTARY & BRIDGE');
+  addRoadGantry('express_coastal_north', 0.42, '↑ NORTH COAST EXPRESSWAY', 'ALPINE HUB 1.4 KM');
+  addRoadGantry('express_west_ring', 0.25, '↑ HORIZON EXPRESSWAY', 'DOME & FAR-WEST LOOP');
+  addRoadGantry('express_west_ring', 0.72, '↑ ALPINE FOOTHILL HUB', 'MOUNTAIN PASS AHEAD');
+  addRoadGantry('se_island_bridge', 0.22, '↑ BAYSHORE SUSPENSION BRIDGE', 'EMERALD ISLAND 1.2 KM');
 
   const dummy = new THREE.Object3D();
 
-  // Instanced Streetlights
-  const slPoleGeo = new THREE.CylinderGeometry(0.11, 0.15, 7.2, 6);
-  const slPoleMat = new THREE.MeshStandardMaterial({ color: 0x374151, metalness: 0.6, roughness: 0.45 });
-  const slHeadGeo = new THREE.BoxGeometry(1.1, 0.18, 0.45);
-  const slHeadMat = new THREE.MeshStandardMaterial({ color: 0xfff3c4, emissive: 0xffd56a, emissiveIntensity: 1.4 });
+  // --- Ornate Cast-Iron Twin-Lantern Vintage Streetlamps (Images 3 & 6!) ---
+  const slPoleGeo = new THREE.CylinderGeometry(0.10, 0.18, 6.8, 8);
+  const slPoleMat = new THREE.MeshStandardMaterial({ color: 0x181c22, metalness: 0.78, roughness: 0.36 });
+  const slBaseGeo = new THREE.CylinderGeometry(0.24, 0.34, 0.95, 8);
+  const slArmGeo = new THREE.BoxGeometry(2.0, 0.14, 0.14);
+  const slCapGeo = new THREE.ConeGeometry(0.32, 0.28, 6);
+  const slBrassMat = new THREE.MeshStandardMaterial({ color: 0x9a7a3a, metalness: 0.85, roughness: 0.32 });
+  const slHeadGeo = new THREE.CylinderGeometry(0.22, 0.16, 0.52, 6);
+  const slHeadMat = new THREE.MeshStandardMaterial({
+    color: 0xffe49e,
+    emissive: 0xffb347,
+    emissiveIntensity: 2.0,
+    roughness: 0.18,
+  });
 
   const slPoles = new THREE.InstancedMesh(slPoleGeo, slPoleMat, streetLights.length);
-  const slHeads = new THREE.InstancedMesh(slHeadGeo, slHeadMat, streetLights.length);
+  const slBases = new THREE.InstancedMesh(slBaseGeo, slPoleMat, streetLights.length);
+  const slArms = new THREE.InstancedMesh(slArmGeo, slPoleMat, streetLights.length);
+  const slHeads = new THREE.InstancedMesh(slHeadGeo, slHeadMat, streetLights.length * 2);
+  const slCaps = new THREE.InstancedMesh(slCapGeo, slBrassMat, streetLights.length * 2);
+
+  // Warm radial amber sidewalk glow pool decal under every vintage lamp (zero dynamic PointLight cost!)
+  const poolTex = createWarmLampPoolTexture();
+  const poolMat = new THREE.MeshBasicMaterial({
+    map: poolTex,
+    transparent: true,
+    opacity: 0.58,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+  });
+  const poolGeo = new THREE.PlaneGeometry(7.8, 7.8).rotateX(-Math.PI / 2);
+  const slPools = new THREE.InstancedMesh(poolGeo, poolMat, streetLights.length);
+
   streetLights.forEach((sl, i) => {
     const sy = sl.y ?? getTerrainHeight(sl.x, sl.z);
-    dummy.position.set(sl.x, sy + 3.6, sl.z);
+    const cosY = Math.cos(sl.yaw);
+    const sinY = Math.sin(sl.yaw);
+
+    dummy.position.set(sl.x, sy + 3.4, sl.z);
     dummy.rotation.set(0, sl.yaw, 0);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
     slPoles.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(sl.x, sy + 7.1, sl.z);
+    dummy.position.set(sl.x, sy + 0.48, sl.z);
     dummy.updateMatrix();
-    slHeads.setMatrixAt(i, dummy.matrix);
+    slBases.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(sl.x, sy + 6.35, sl.z);
+    dummy.updateMatrix();
+    slArms.setMatrixAt(i, dummy.matrix);
+
+    // Twin ornate glowing amber lanterns with brass crowns
+    for (let k = 0; k < 2; k++) {
+      const off = k === 0 ? -0.92 : 0.92;
+      const lx = sl.x + off * cosY;
+      const lz = sl.z - off * sinY;
+      dummy.position.set(lx, sy + 6.72, lz);
+      dummy.rotation.set(0, sl.yaw, 0);
+      dummy.updateMatrix();
+      slHeads.setMatrixAt(i * 2 + k, dummy.matrix);
+
+      dummy.position.set(lx, sy + 7.10, lz);
+      dummy.updateMatrix();
+      slCaps.setMatrixAt(i * 2 + k, dummy.matrix);
+    }
+
+    dummy.position.set(sl.x, sy + 0.09, sl.z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.updateMatrix();
+    slPools.setMatrixAt(i, dummy.matrix);
 
     // Solid streetlight pole collider
     world.createCollider(
-      RAPIER.ColliderDesc.cylinder(3.5, 0.18)
+      RAPIER.ColliderDesc.cylinder(3.5, 0.22)
         .setTranslation(sl.x, sy + 3.5, sl.z)
         .setFriction(0.28)
         .setRestitution(0.15),
@@ -788,95 +1051,223 @@ export function buildOpenWorld(scene, RAPIER, world, maxAnisotropy) {
     );
   });
   scene.add(slPoles);
+  scene.add(slBases);
+  scene.add(slArms);
   scene.add(slHeads);
+  scene.add(slCaps);
+  scene.add(slPools);
 
-  // Instanced Concrete Jersey Medians on Divided 6-Lane Expressways + Solid Colliders
-  if (medians.length > 0) {
-    const medGeo = new THREE.BoxGeometry(0.68, 0.78, 1);
-    const medMat = new THREE.MeshStandardMaterial({ color: 0x9aa2ab, roughness: 0.90 });
-    const medInst = new THREE.InstancedMesh(medGeo, medMat, medians.length);
-    const q = new THREE.Quaternion();
-    const e = new THREE.Euler();
-    medians.forEach((m, i) => {
-      const my = m.y ?? getTerrainHeight(m.x, m.z);
-      dummy.position.set(m.x, my + 0.48, m.z);
-      dummy.rotation.set(0, m.yaw, 0);
-      dummy.scale.set(1, 1, m.len);
-      dummy.updateMatrix();
-      medInst.setMatrixAt(i, dummy.matrix);
+  // --- Japanese Wooden Utility Poles + Crossarms + Sagging Power Wires (Image 7!) ---
+  {
+    const poleSpots = [];
+    const wireGeos = [];
+    const utilityRoads = ROAD_PATHS.filter(
+      (r) => r.id === 'village_sakura_loop' || r.id === 'valley_sakura_east' || r.id === 'city_sakura_ave'
+    );
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x3b3128, roughness: 0.92 });
+    const wireMat = new THREE.LineBasicMaterial({ color: 0x181b20 });
 
-      e.set(0, m.yaw, 0, 'YXZ');
-      q.setFromEuler(e);
-      world.createCollider(
-        RAPIER.ColliderDesc.cuboid(0.36, 0.40, m.len * 0.5)
-          .setTranslation(m.x, my + 0.48, m.z)
-          .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
-          .setFriction(0.18)
-          .setRestitution(0.14),
-        staticBody
-      );
-    });
-    scene.add(medInst);
+    for (const road of utilityRoads) {
+      const pts = road.points;
+      let prevTop = null;
+      for (let i = 2; i < pts.length - 1; i += 4) {
+        const p = pts[i];
+        const nx = -p.tz;
+        const nz = p.tx;
+        const px = p.x - nx * (road.width * 0.5 + 2.4);
+        const pz = p.z - nz * (road.width * 0.5 + 2.4);
+        if (isBlockedByOtherRoad(px, pz, road.id, 3.0)) {
+          prevTop = null;
+          continue;
+        }
+        const py = p.y ?? getTerrainHeight(px, pz);
+        const yaw = Math.atan2(nx, nz);
+        poleSpots.push({ x: px, y: py, z: pz, yaw });
+
+        const currTop = new THREE.Vector3(px, py + 8.6, pz);
+        if (prevTop && prevTop.distanceTo(currTop) < 75) {
+          for (const wireOff of [-0.75, 0.75]) {
+            const pA = prevTop.clone().add(new THREE.Vector3(nx * wireOff, 0, nz * wireOff));
+            const pB = currTop.clone().add(new THREE.Vector3(nx * wireOff, 0, nz * wireOff));
+            const mid = pA.clone().lerp(pB, 0.5);
+            mid.y -= 1.05; // Natural catenary power-line sag
+            const curve = new THREE.QuadraticBezierCurve3(pA, mid, pB);
+            wireGeos.push(curve.getPoints(6));
+          }
+        }
+        prevTop = currTop;
+      }
+    }
+
+    if (poleSpots.length > 0) {
+      const uPoleInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.11, 0.16, 9.2, 6), poleMat, poleSpots.length);
+      const uArmInst = new THREE.InstancedMesh(new THREE.BoxGeometry(2.2, 0.16, 0.16), poleMat, poleSpots.length);
+      poleSpots.forEach((ps, i) => {
+        dummy.position.set(ps.x, ps.y + 4.6, ps.z);
+        dummy.rotation.set(0, ps.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        uPoleInst.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(ps.x, ps.y + 8.6, ps.z);
+        dummy.updateMatrix();
+        uArmInst.setMatrixAt(i, dummy.matrix);
+      });
+      scene.add(uPoleInst);
+      scene.add(uArmInst);
+
+      // Single batched LineSegments draw call for ALL sagging overhead wires!
+      const linePos = [];
+      for (const poly of wireGeos) {
+        for (let k = 0; k < poly.length - 1; k++) {
+          linePos.push(poly[k].x, poly[k].y, poly[k].z, poly[k + 1].x, poly[k + 1].y, poly[k + 1].z);
+        }
+      }
+      if (linePos.length > 0) {
+        const wireBuf = new THREE.BufferGeometry();
+        wireBuf.setAttribute('position', new THREE.Float32BufferAttribute(linePos, 3));
+        scene.add(new THREE.LineSegments(wireBuf, wireMat));
+      }
+    }
   }
 
-  // Instanced Highway Guardrails + Steel Support Posts + Amber Reflectors (Vale-style speed cues!)
-  if (barriers.length > 0) {
-    const railGeo = new THREE.BoxGeometry(0.28, 0.44, 1);
-    const railMat = new THREE.MeshStandardMaterial({ color: 0xb6c0cb, metalness: 0.72, roughness: 0.34 });
-    const railInst = new THREE.InstancedMesh(railGeo, railMat, barriers.length);
+  // --- Smooth Continuous Lofted Concrete Jersey Medians & Corrugated W-Beam Guardrails ---
+  // Replaces disconnected box segments with seamless curved ribbons + tapered crash-cushion ends!
+  const buildSmoothBarrierRuns = (runs, profile, mat, colliderHalfW, colliderHalfH, colliderOffsetY, isClosedProfile = true) => {
+    if (runs.length === 0) return;
+    const positions = [];
+    const indices = [];
+    const pLen = profile.length;
+    const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
 
-    const postGeo = new THREE.BoxGeometry(0.14, 0.96, 0.14);
-    const postMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.6, roughness: 0.55 });
-    const postInst = new THREE.InstancedMesh(postGeo, postMat, barriers.length);
+    for (const run of runs) {
+      if (run.length < 2) continue;
+      const baseVertex = positions.length / 3;
 
-    const refGeo = new THREE.BoxGeometry(0.12, 0.16, 0.08);
+      for (let i = 0; i < run.length; i++) {
+        const pt = run[i];
+        // Taper the very first and last cross-section down slightly like real flared highway terminals!
+        const endTaper = i === 0 || i === run.length - 1 ? 0.52 : 1.0;
+        const wTaper = i === 0 || i === run.length - 1 ? 0.72 : 1.0;
+        for (let k = 0; k < pLen; k++) {
+          const [lat, h] = profile[k];
+          positions.push(
+            pt.x + pt.nx * lat * wTaper,
+            pt.y + (h > 0 ? h * endTaper : h),
+            pt.z + pt.nz * lat * wTaper
+          );
+        }
+
+        if (i < run.length - 1) {
+          const nxt = run[i + 1];
+          const rowA = baseVertex + i * pLen;
+          const rowB = baseVertex + (i + 1) * pLen;
+          const segPairs = isClosedProfile ? pLen : pLen - 1;
+          for (let k = 0; k < segPairs; k++) {
+            const kn = (k + 1) % pLen;
+            indices.push(rowA + k, rowB + k, rowA + kn, rowB + k, rowB + kn, rowA + kn);
+          }
+
+          // Continuous aligned solid Rapier wall collider per span
+          const segLen = Math.hypot(nxt.x - pt.x, nxt.z - pt.z);
+          if (segLen > 0.4) {
+            const mx = (pt.x + nxt.x) * 0.5;
+            const my = (pt.y + nxt.y) * 0.5 + colliderOffsetY;
+            const mz = (pt.z + nxt.z) * 0.5;
+            const yaw = Math.atan2(nxt.x - pt.x, nxt.z - pt.z);
+            e.set(0, yaw, 0, 'YXZ');
+            q.setFromEuler(e);
+            world.createCollider(
+              RAPIER.ColliderDesc.cuboid(colliderHalfW, colliderHalfH, segLen * 0.52)
+                .setTranslation(mx, my, mz)
+                .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
+                .setFriction(0.16)
+                .setRestitution(0.12),
+              staticBody
+            );
+          }
+        }
+      }
+
+      // Close both terminal ends cleanly with triangle fans so zero hollow cuts show!
+      if (isClosedProfile && pLen >= 3) {
+        const endRow = baseVertex + (run.length - 1) * pLen;
+        for (let k = 1; k < pLen - 1; k++) {
+          indices.push(baseVertex, baseVertex + k + 1, baseVertex + k);
+          indices.push(endRow, endRow + k, endRow + k + 1);
+        }
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+  };
+
+  // Classic flared F-shape concrete Jersey barrier cross-section (1 seamless mesh for ALL medians!)
+  const jerseyProfile = [
+    [-0.46, -0.06],
+    [-0.42, 0.24],
+    [-0.22, 0.48],
+    [-0.19, 0.88],
+    [0.19, 0.88],
+    [0.22, 0.48],
+    [0.42, 0.24],
+    [0.46, -0.06],
+  ];
+  const medMat = new THREE.MeshStandardMaterial({ color: 0xa2aab2, roughness: 0.88, metalness: 0.04, side: THREE.DoubleSide });
+  buildSmoothBarrierRuns(medianRuns, jerseyProfile, medMat, 0.36, 0.44, 0.42, true);
+
+  // Corrugated steel W-beam guardrail cross-section (1 seamless mesh for ALL guardrails!)
+  const wBeamProfile = [
+    [-0.08, 0.42],
+    [-0.16, 0.52],
+    [-0.06, 0.64],
+    [-0.16, 0.76],
+    [-0.08, 0.86],
+    [0.08, 0.86],
+    [0.08, 0.42],
+  ];
+  const railMat = new THREE.MeshStandardMaterial({ color: 0xc2cbd4, metalness: 0.72, roughness: 0.32, side: THREE.DoubleSide });
+  buildSmoothBarrierRuns(barrierRuns, wBeamProfile, railMat, 0.22, 0.42, 0.54, true);
+
+  // Support steel I-posts & slim amber reflectors along continuous W-beam guardrails
+  if (barrierPosts.length > 0) {
+    const postGeo = new THREE.BoxGeometry(0.14, 0.94, 0.14);
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.6, roughness: 0.52 });
+    const postInst = new THREE.InstancedMesh(postGeo, postMat, barrierPosts.length);
+
+    const refGeo = new THREE.BoxGeometry(0.10, 0.16, 0.08);
     const refMat = new THREE.MeshStandardMaterial({
       color: 0xfbbf24,
       emissive: 0xf59e0b,
       emissiveIntensity: 1.45,
       roughness: 0.25,
     });
-    const refCount = Math.ceil(barriers.length / 2);
+    const refCount = Math.ceil(barrierPosts.length / 2);
     const refInst = new THREE.InstancedMesh(refGeo, refMat, refCount);
     let rIdx = 0;
 
-    const q = new THREE.Quaternion();
-    const e = new THREE.Euler();
-    barriers.forEach((b, i) => {
-      const by = b.y ?? getTerrainHeight(b.x, b.z);
-      dummy.position.set(b.x, by + 0.66, b.z);
-      dummy.rotation.set(0, b.yaw, 0);
-      dummy.scale.set(1, 1, b.len);
-      dummy.updateMatrix();
-      railInst.setMatrixAt(i, dummy.matrix);
-
-      // Vertical guardrail support post at segment midpoint
-      dummy.position.set(b.x, by + 0.42, b.z);
+    barrierPosts.forEach((bp, i) => {
+      dummy.position.set(bp.x, bp.y + 0.40, bp.z);
+      dummy.rotation.set(0, bp.yaw, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       postInst.setMatrixAt(i, dummy.matrix);
 
-      // Amber delineator reflector mounted on every 2nd post
       if (i % 2 === 0 && rIdx < refCount) {
-        dummy.position.set(b.x, by + 0.94, b.z);
-        dummy.scale.set(1, 1, 1);
+        dummy.position.set(bp.x, bp.y + 0.94, bp.z);
         dummy.updateMatrix();
         refInst.setMatrixAt(rIdx++, dummy.matrix);
       }
-
-      e.set(0, b.yaw, 0, 'YXZ');
-      q.setFromEuler(e);
-      world.createCollider(
-        RAPIER.ColliderDesc.cuboid(0.24, 0.42, b.len * 0.5)
-          .setTranslation(b.x, by + 0.65, b.z)
-          .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
-          .setFriction(0.18)
-          .setRestitution(0.14),
-        staticBody
-      );
     });
     refInst.count = rIdx;
-    scene.add(railInst);
     scene.add(postInst);
     scene.add(refInst);
   }

@@ -56,16 +56,40 @@ export const PROFILE_ORDER = ['HIGH', 'MEDIUM', 'LOW'];
 
 export function resolveGraphicsProfile(profileId, isMobile = false) {
   const base = GRAPHICS_PROFILES[profileId] || GRAPHICS_PROFILES.HIGH;
-  if (!isMobile) return base;
+  if (!isMobile) return { ...base, fxaaEnabled: base.id !== 'LOW' };
+  if (base.id === 'HIGH') {
+    return {
+      ...base,
+      dprCap: 1.5,
+      shadowSize: 1024,
+      shadowBounds: 48,
+      planarReflections: false,
+      fxaaEnabled: true,
+    };
+  }
   if (base.id === 'MEDIUM') {
     return {
       ...base,
-      dprCap: 1.2,
+      dprCap: 1.15,
+      shadowSize: 512,
+      shadowBounds: 38,
       planarReflections: false,
       bloomEnabled: false,
+      foliageScale: 0.55,
+      fxaaEnabled: true,
     };
   }
-  return base;
+  return {
+    ...base,
+    dprCap: 0.85,
+    shadowSize: 512,
+    shadowBounds: 28,
+    planarReflections: false,
+    bloomEnabled: false,
+    colorGradeEnabled: false,
+    foliageScale: 0.30,
+    fxaaEnabled: false,
+  };
 }
 
 export function detectDefaultQuality(isMobile) {

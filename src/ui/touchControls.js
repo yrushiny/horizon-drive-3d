@@ -63,8 +63,7 @@ export class TouchControls {
       window.matchMedia('(pointer: coarse)').matches;
     const hasTouch =
       'ontouchstart' in window || (navigator.maxTouchPoints ?? 0) > 0;
-    const narrowViewport = window.innerWidth <= 900;
-    return coarsePointer || hasTouch || narrowViewport;
+    return coarsePointer || hasTouch;
   }
 
   setEnabled(flag) {

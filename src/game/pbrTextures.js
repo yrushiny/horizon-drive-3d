@@ -143,26 +143,26 @@ export function createRoadPBRMaps(type, lengthMeters, maxAnisotropy = 4) {
   const rCtx = roughCanvas.getContext('2d');
   const heightBuf = new Uint8Array(w * h);
 
-  // Base asphalt tone
-  const baseHex = type === 'village' ? '#3d4045' : type === 'highway' ? '#23272e' : '#2b3037';
+  // Base charcoal crushed-stone asphalt tone (Image 5 highway photo!)
+  const baseHex = type === 'village' ? '#3d4046' : type === 'highway' ? '#2c3037' : '#32363d';
   ctx.fillStyle = baseHex;
   ctx.fillRect(0, 0, w, h);
 
-  rCtx.fillStyle = type === 'village' ? '#dcdcdc' : '#c6c6c6';
+  rCtx.fillStyle = type === 'village' ? '#e2e2e2' : '#d2d2d2';
   rCtx.fillRect(0, 0, w, h);
 
   // Tire wear ruts (darker + smoother roughness in wheel paths)
   const drawWear = (cx, width) => {
     const g = ctx.createLinearGradient(cx - width, 0, cx + width, 0);
     g.addColorStop(0, 'rgba(0,0,0,0)');
-    g.addColorStop(0.5, 'rgba(14,16,20,0.34)');
+    g.addColorStop(0.5, 'rgba(12,14,18,0.42)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.fillRect(cx - width, 0, width * 2, h);
 
     const rg = rCtx.createLinearGradient(cx - width, 0, cx + width, 0);
     rg.addColorStop(0, 'rgba(130,130,130,0)');
-    rg.addColorStop(0.5, 'rgba(95,95,95,0.65)');
+    rg.addColorStop(0.5, 'rgba(92,92,92,0.72)');
     rg.addColorStop(1, 'rgba(130,130,130,0)');
     rCtx.fillStyle = rg;
     rCtx.fillRect(cx - width, 0, width * 2, h);
@@ -179,9 +179,9 @@ export function createRoadPBRMaps(type, lengthMeters, maxAnisotropy = 4) {
   }
 
   // Asphalt patches & tar crack seams
-  ctx.strokeStyle = 'rgba(16, 18, 22, 0.55)';
+  ctx.strokeStyle = 'rgba(14, 16, 20, 0.60)';
   ctx.lineWidth = 2;
-  for (let p = 0; p < 5; p++) {
+  for (let p = 0; p < 6; p++) {
     const sx = hash2(p, 11) * w;
     const sy = hash2(p, 23) * h;
     ctx.beginPath();
@@ -191,58 +191,66 @@ export function createRoadPBRMaps(type, lengthMeters, maxAnisotropy = 4) {
     ctx.stroke();
   }
 
-  // Repair patch
-  ctx.fillStyle = 'rgba(28, 31, 36, 0.55)';
+  // Subtle repair patch
+  ctx.fillStyle = 'rgba(26, 29, 34, 0.52)';
   ctx.fillRect(w * 0.62, h * 0.18, 42, 68);
   rCtx.fillStyle = '#929292';
   rCtx.fillRect(w * 0.62, h * 0.18, 42, 68);
 
-  // Fine asphalt stone aggregate across albedo, roughness & height buffer
-  // Kept subtle so tarmac reads silky & photographic without sparkly noise
+  // Deterministic multi-scale crushed stone aggregate (zero random shimmer, crisp Image 5 tarmac!)
   const img = ctx.getImageData(0, 0, w, h);
   const rImg = rCtx.getImageData(0, 0, w, h);
   const d = img.data;
   const rd = rImg.data;
-  const grainAmp = type === 'village' ? 18 : 11;
+  const grainAmp = type === 'village' ? 28 : 24;
 
-  for (let i = 0; i < w * h; i++) {
-    const n = (Math.random() - 0.5) * grainAmp;
-    const p = i * 4;
-    d[p] = Math.max(0, Math.min(255, d[p] + n));
-    d[p + 1] = Math.max(0, Math.min(255, d[p + 1] + n));
-    d[p + 2] = Math.max(0, Math.min(255, d[p + 2] + n));
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const fine = hash2(x * 1.13, y * 1.17) - 0.5;
+      const chip = hash2(Math.floor(x * 0.5) * 3.7, Math.floor(y * 0.5) * 5.3) - 0.5;
+      const macro = Math.sin(x * 0.049) * Math.cos(y * 0.036) * 0.18;
+      const speck = fine > 0.44 ? 14 : fine < -0.44 ? -12 : 0;
+      const n = (fine * 0.65 + chip * 0.55 + macro) * grainAmp + speck;
+      const p = i * 4;
+      d[p] = Math.max(0, Math.min(255, d[p] + n));
+      d[p + 1] = Math.max(0, Math.min(255, d[p + 1] + n));
+      d[p + 2] = Math.max(0, Math.min(255, d[p + 2] + n * 1.02));
 
-    const rv = Math.max(115, Math.min(250, rd[p] + n * 0.7));
-    rd[p] = rd[p + 1] = rd[p + 2] = rv;
+      const rv = Math.max(115, Math.min(250, rd[p] + n * 0.65));
+      rd[p] = rd[p + 1] = rd[p + 2] = rv;
 
-    heightBuf[i] = Math.max(0, Math.min(255, Math.round(128 + n * 1.45)));
+      heightBuf[i] = Math.max(0, Math.min(255, Math.round(128 + n * 1.95)));
+    }
   }
   ctx.putImageData(img, 0, 0);
   rCtx.putImageData(rImg, 0, 0);
 
-  // Lane markings (slightly weathered so they feel grounded)
+  // Crisp white edge lines & clean lane markings (matching Image 5 highway aesthetic!)
   if (type === 'highway') {
-    ctx.fillStyle = 'rgba(236, 240, 245, 0.9)';
-    ctx.fillRect(18, 0, 10, h);
-    ctx.fillRect(w - 28, 0, 10, h);
-    ctx.fillStyle = '#e5ad27';
-    ctx.fillRect(w / 2 - 8, 0, 6, h);
-    ctx.fillRect(w / 2 + 2, 0, 6, h);
-    ctx.fillStyle = 'rgba(235, 240, 245, 0.84)';
+    ctx.fillStyle = 'rgba(244, 246, 250, 0.94)';
+    ctx.fillRect(14, 0, 10, h);
+    ctx.fillRect(w - 24, 0, 10, h);
+    // Crisp dashed white lane dividers + clean white/subtle double center
     for (let y = 16; y < h; y += 128) {
-      ctx.fillRect(w * 0.27 - 3, y, 6, 56);
-      ctx.fillRect(w * 0.73 - 3, y, 6, 56);
+      ctx.fillStyle = 'rgba(244, 246, 250, 0.92)';
+      ctx.fillRect(w / 2 - 4, y, 8, 62);
+      ctx.fillStyle = 'rgba(235, 240, 246, 0.80)';
+      ctx.fillRect(w * 0.27 - 3, y, 6, 52);
+      ctx.fillRect(w * 0.73 - 3, y, 6, 52);
     }
   } else if (type === 'city') {
-    ctx.fillStyle = 'rgba(228, 233, 240, 0.84)';
-    ctx.fillRect(16, 0, 8, h);
-    ctx.fillRect(w - 24, 0, 8, h);
-    ctx.fillStyle = '#e5ad27';
+    ctx.fillStyle = 'rgba(242, 245, 248, 0.90)';
+    ctx.fillRect(14, 0, 8, h);
+    ctx.fillRect(w - 22, 0, 8, h);
+    ctx.fillStyle = 'rgba(242, 245, 248, 0.86)';
     for (let y = 18; y < h; y += 128) {
-      ctx.fillRect(w / 2 - 4, y, 8, 66);
+      ctx.fillRect(w / 2 - 4, y, 8, 62);
     }
   } else {
-    ctx.fillStyle = 'rgba(228, 222, 205, 0.56)';
+    ctx.fillStyle = 'rgba(236, 234, 224, 0.70)';
+    ctx.fillRect(18, 0, 5, h);
+    ctx.fillRect(w - 23, 0, 5, h);
     for (let y = 24; y < h; y += 128) {
       ctx.fillRect(w / 2 - 3, y, 6, 48);
     }
@@ -261,7 +269,7 @@ export function createRoadPBRMaps(type, lengthMeters, maxAnisotropy = 4) {
   roughnessMap.repeat.set(1, repeatY);
   roughnessMap.anisotropy = maxAnisotropy;
 
-  const { normalMap, aoMap } = buildNormalAndAOFromHeight(heightBuf, w, h, 0.9, maxAnisotropy);
+  const { normalMap, aoMap } = buildNormalAndAOFromHeight(heightBuf, w, h, 1.65, maxAnisotropy);
   normalMap.repeat.set(1, repeatY);
   aoMap.repeat.set(1, repeatY);
 
@@ -423,14 +431,14 @@ export function createBuildingPBRMaps(variant = 0, maxAnisotropy = 4) {
   heightBuf.fill(195); // Raised concrete / aluminum mullion frame
 
   const palettes = [
-    // Modern Tokyo/Yokohama cool glass curtain tower
-    { wall: '#2a333f', spandrel: '#202731', winA: '#24364a', winB: '#1c2939', wallMetal: '#5a5a5a', wallRough: '#8a8a8a', cols: 12, rows: 26, litChance: 0.81 },
-    // Slate architectural high-rise
-    { wall: '#3e4652', spandrel: '#2c333c', winA: '#2d4154', winB: '#223140', wallMetal: '#3a3a3a', wallRough: '#9e9e9e', cols: 10, rows: 24, litChance: 0.83 },
-    // Warm limestone mid-rise apartment
-    { wall: '#9f968a', spandrel: '#81796f', winA: '#253442', winB: '#1b2632', wallMetal: '#101010', wallRough: '#e0e0e0', cols: 8, rows: 18, litChance: 0.78 },
-    // Contemporary charcoal & warm concrete residential
-    { wall: '#6e655c', spandrel: '#575049', winA: '#263440', winB: '#1d2832', wallMetal: '#141414', wallRough: '#e4e4e4', cols: 8, rows: 16, litChance: 0.79 },
+    // Variant 0: Sleek teal-blue reflective curtain-wall glass tower (Image 4 right!)
+    { wall: '#2f525c', spandrel: '#203b44', winA: '#2d6272', winB: '#214c5a', wallMetal: '#727272', wallRough: '#545454', cols: 12, rows: 26, litChance: 0.82 },
+    // Variant 1: Sunlit warm limestone / sandstone Art-Deco skyscraper (Image 4 center!)
+    { wall: '#cfc1a8', spandrel: '#b6a588', winA: '#2f3d48', winB: '#232e38', wallMetal: '#181818', wallRough: '#d6d6d6', cols: 10, rows: 28, litChance: 0.83 },
+    // Variant 2: Warm terracotta / cream Art-Deco residential block (Image 4 foreground!)
+    { wall: '#c39c7a', spandrel: '#a57f5f', winA: '#2a3742', winB: '#1f2933', wallMetal: '#141414', wallRough: '#dedede', cols: 8, rows: 18, litChance: 0.78 },
+    // Variant 3: Light sandstone & glass commercial mid-rise (Image 4 foreground!)
+    { wall: '#b8b0a1', spandrel: '#968f82', winA: '#2a3d4d', winB: '#21303d', wallMetal: '#1c1c1c', wallRough: '#dcdcdc', cols: 8, rows: 16, litChance: 0.79 },
   ];
   const p = palettes[variant % palettes.length];
 
@@ -645,4 +653,69 @@ export function createTireTreadPBRMaps(maxAnisotropy = 4) {
   normalMap.repeat.set(1, 3);
 
   return { map, normalMap };
+}
+
+/**
+ * Interlocking rectangular stone/brick paver sidewalk PBR maps (matching Image 3!).
+ * Recessed dark mortar joints, warm gray-tan stone block variation, strong normal & AO relief.
+ */
+export function createPaverSidewalkPBRMaps(repeatX = 18, repeatY = 16, maxAnisotropy = 4) {
+  const size = 256;
+  const cCanvas = makeCanvas(size, size);
+  const ctx = cCanvas.getContext('2d');
+  const rCanvas = makeCanvas(size, size);
+  const rCtx = rCanvas.getContext('2d');
+  const heightBuf = new Uint8Array(size * size);
+  heightBuf.fill(55); // Dark recessed mortar joints
+
+  ctx.fillStyle = '#4e4c49';
+  ctx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = '#f0f0f0';
+  rCtx.fillRect(0, 0, size, size);
+
+  const rows = 12;
+  const cols = 6;
+  const bw = size / cols;
+  const bh = size / rows;
+  const gap = 2;
+
+  for (let r = 0; r < rows; r++) {
+    const offset = (r % 2) * (bw * 0.5);
+    for (let c = -1; c <= cols; c++) {
+      const bx = Math.round(c * bw + offset);
+      const by = Math.round(r * bh);
+      const tone = 132 + Math.round((hash2(c * 3.1 + 7, r * 5.7) - 0.5) * 28);
+      const warm = Math.round((hash2(c * 1.9, r * 4.3 + 2) - 0.5) * 14);
+      ctx.fillStyle = `rgb(${tone + warm}, ${tone + Math.round(warm * 0.4)}, ${tone - Math.round(warm * 0.4)})`;
+      ctx.fillRect(bx + gap, by + gap, Math.round(bw) - gap * 2, Math.round(bh) - gap * 2);
+
+      const rough = 185 + Math.round((hash2(c * 2.3, r * 1.7) - 0.5) * 28);
+      rCtx.fillStyle = `rgb(${rough},${rough},${rough})`;
+      rCtx.fillRect(bx + gap, by + gap, Math.round(bw) - gap * 2, Math.round(bh) - gap * 2);
+
+      const hVal = 185 + Math.round((hash2(c * 4.1, r * 3.3) - 0.5) * 22);
+      for (let yy = Math.max(0, by + gap); yy < Math.min(size, by + Math.round(bh) - gap); yy++) {
+        for (let xx = Math.max(0, bx + gap); xx < Math.min(size, bx + Math.round(bw) - gap); xx++) {
+          heightBuf[yy * size + xx] = hVal;
+        }
+      }
+    }
+  }
+
+  const map = new THREE.CanvasTexture(cCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(repeatX, repeatY);
+  map.anisotropy = maxAnisotropy;
+
+  const roughnessMap = new THREE.CanvasTexture(rCanvas);
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(repeatX, repeatY);
+
+  const { normalMap, aoMap } = buildNormalAndAOFromHeight(heightBuf, size, size, 2.8, maxAnisotropy);
+  normalMap.repeat.set(repeatX, repeatY);
+  aoMap.repeat.set(repeatX, repeatY);
+
+  return { map, normalMap, roughnessMap, aoMap };
 }

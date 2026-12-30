@@ -111,13 +111,20 @@ export function createGameScene(canvas) {
   }
 
   let probeFaceCursor = 0;
+  let probeFrameSkip = 0;
   const _probePos = new THREE.Vector3(1e6, 0, 0);
   const updateReflectionProbe = (playerPos, carRoot, qualityProfile = 'HIGH') => {
     if (!cubeRT || !cubeCamera || qualityProfile === 'LOW') return;
+    // Skip dynamic CubeCamera on mobile MEDIUM/LOW for smooth Android FPS
+    if (isMobile && qualityProfile !== 'HIGH') return;
+    if (isMobile) {
+      probeFrameSkip = (probeFrameSkip + 1) & 1;
+      if (probeFrameSkip === 1) return;
+    }
     const distSq = _probePos.distanceToSquared(playerPos);
-    if (distSq < (qualityProfile === 'HIGH' ? 2.5 : 8.0) && probeFaceCursor === 0) return;
+    if (distSq < (qualityProfile === 'HIGH' && !isMobile ? 2.5 : 8.0) && probeFaceCursor === 0) return;
 
-    const facesPerFrame = qualityProfile === 'HIGH' ? 2 : 1;
+    const facesPerFrame = !isMobile && qualityProfile === 'HIGH' ? 2 : 1;
     if (probeFaceCursor === 0) {
       _probePos.copy(playerPos);
       cubeCamera.position.set(playerPos.x, playerPos.y + 1.35, playerPos.z);

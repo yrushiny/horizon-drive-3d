@@ -17,6 +17,14 @@ export class HUD {
     this.gfxBadgeEl = document.getElementById('hud-gfx');
     this.dealerBtnEl = document.getElementById('hud-dealer-btn');
     this.trackBtnEl = document.getElementById('hud-track-btn');
+    this.timeBtnEl = document.getElementById('hud-time-btn');
+    this.weatherBtnEl = document.getElementById('hud-weather-btn');
+    this.camBtnEl = document.getElementById('hud-cam-btn');
+    this.resetBtnEl = document.getElementById('hud-reset-btn');
+    this.menuBtnEl = document.getElementById('hud-menu-btn');
+    this.menuPanelEl = document.getElementById('hud-menu-panel');
+    this.menuCloseBtnEl = document.getElementById('hud-menu-close');
+    this.menuOpen = false;
     this.lapHudEl = document.getElementById('lap-hud');
     this.lapCountEl = document.getElementById('lap-count');
     this.lapTimeEl = document.getElementById('lap-time');
@@ -44,6 +52,55 @@ export class HUD {
     this._lastSurface = '';
     this._lastDriveMode = '';
     this._toastTimer = null;
+
+    this.menuBtnEl?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.toggleMenu();
+    });
+    this.menuCloseBtnEl?.addEventListener('click', () => this.setMenuOpen(false));
+    this._onDocPointerDown = (e) => {
+      if (!this.menuOpen) return;
+      if (
+        this.menuPanelEl?.contains(e.target) ||
+        this.menuBtnEl?.contains(e.target)
+      ) {
+        return;
+      }
+      this.setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', this._onDocPointerDown);
+  }
+
+  toggleMenu() {
+    this.setMenuOpen(!this.menuOpen);
+  }
+
+  setMenuOpen(open) {
+    this.menuOpen = Boolean(open);
+    this.menuPanelEl?.classList.toggle('hidden', !this.menuOpen);
+    this.menuBtnEl?.classList.toggle('active', this.menuOpen);
+    this.menuBtnEl?.setAttribute('aria-expanded', String(this.menuOpen));
+  }
+
+  onTimeClick(cb) {
+    this.timeBtnEl?.addEventListener('click', cb);
+  }
+
+  onWeatherClick(cb) {
+    this.weatherBtnEl?.addEventListener('click', cb);
+  }
+
+  onCameraClick(cb) {
+    this.camBtnEl?.addEventListener('click', cb);
+  }
+
+  onResetClick(cb) {
+    this.resetBtnEl?.addEventListener('click', cb);
+  }
+
+  dispose() {
+    clearTimeout(this._toastTimer);
+    document.removeEventListener('pointerdown', this._onDocPointerDown);
   }
 
   onDrivingModeClick(cb) {

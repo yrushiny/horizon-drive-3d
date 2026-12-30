@@ -78,6 +78,7 @@ export class GameEngine {
       if (e.code === 'Escape') {
         if (this.locationModal?.isOpen) this.locationModal.close();
         else if (this.minimap?.expanded) this.minimap.toggle();
+        else if (this.hud?.menuOpen) this.hud.setMenuOpen(false);
       }
     };
   }
@@ -404,6 +405,7 @@ export class GameEngine {
     });
 
     this.hud.onDealerClick(() => {
+      this.hud.setMenuOpen(false);
       if (this.minimap?.expanded) this.minimap.toggle();
       if (this.locationModal.isOpen) {
         this.locationModal.close();
@@ -417,6 +419,7 @@ export class GameEngine {
     });
 
     this.hud.onTrackClick(() => {
+      this.hud.setMenuOpen(false);
       if (this.minimap?.expanded) this.minimap.toggle();
       if (this.locationModal.isOpen) this.locationModal.close();
       const s = this.raceTrack.startPos;
@@ -425,16 +428,29 @@ export class GameEngine {
       this.hud.showToast('Horizon Circuit · Drive forward to start lap!');
     });
 
-    this.input.onTimeToggle(() => {
+    const cycleTime = () => {
       const label = this.environment.cycleTimePreset();
       this.hud.showToast(`Time: ${label} (${this.environment.getFormattedTime()})`);
       this._persistSave();
-    });
-
-    this.input.onWeatherToggle(() => {
+    };
+    const cycleWeather = () => {
       const w = this.environment.cycleWeather();
       this.hud.showToast(`Weather: ${w}`);
       this._persistSave();
+    };
+    this.input.onTimeToggle(cycleTime);
+    this.input.onWeatherToggle(cycleWeather);
+    this.hud.onTimeClick(cycleTime);
+    this.hud.onWeatherClick(cycleWeather);
+    this.hud.onCameraClick(() => {
+      if (this.locationModal.isOpen) return;
+      const mode = this.chaseCamera.cycleMode();
+      this.hud.setCameraMode(mode);
+    });
+    this.hud.onResetClick(() => {
+      if (this.locationModal.isOpen) return;
+      this.input.virtual.reset = true;
+      this.hud.setMenuOpen(false);
     });
 
     const selectDrivingMode = (modeId) => {
@@ -514,7 +530,7 @@ export class GameEngine {
 
       const sunDir = this.environment.getSunDirection();
       _sunDir.copy(sunDir);
-      this.worldObjects.foliageSystem?.update(frameDt, _sunDir);
+      this.worldObjects.foliageSystem?.update(frameDt, _sunDir, this.vehicle.position);
       this.waterSystem?.update(frameDt, this.environment.isNight, _sunDir, this.sunLight.color);
       this.graphicsPipeline.updateAtmosphere(_sunDir, this.environment.isNight, this.environment.weather);
       // Staggered live CubeCamera reflection probe (real skyline, sakura & asphalt on car paint!)
@@ -528,7 +544,8 @@ export class GameEngine {
         this.vehicle.position,
         this.graphicsPipeline.profileId,
         this.waterSystem,
-        this.trafficManager.agents
+        this.trafficManager.agents,
+        this.sceneContext?.isMobile
       );
 
       const activeLoc = this.locationManager.update(frameDt, this.vehicle.position);
@@ -552,7 +569,12 @@ export class GameEngine {
       this.hud.setCredits(this.playerState.credits);
       this.hud.setEnvironment(this.environment.getFormattedTime(), this.environment.weather);
       this.hud.update(this.vehicle);
-      this.minimap.update(this.vehicle, this.trafficManager.agents);
+      this.minimap.update(
+        this.vehicle,
+        this.trafficManager.agents,
+        frameDt,
+        this.sceneContext?.isMobile
+      );
 
       this._saveTimer += frameDt;
       if (this._saveTimer >= 5.0) {
@@ -617,6 +639,7 @@ export class GameEngine {
     window.removeEventListener('keydown', this._onPerfKey);
     this._perfEl?.removeEventListener('click', this._onPerfClick);
     this.input?.dispose();
+    this.hud?.dispose?.();
     this.radio?.dispose();
     this.waterSystem?.dispose();
     this.sceneContext?.cubeRT?.dispose?.();

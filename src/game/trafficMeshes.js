@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { loadCarGLB } from './gltfCarLoader.js';
 
 const PAINT_PALETTE = [
   0x2563eb, // Cobalt Blue
@@ -13,23 +14,33 @@ const PAINT_PALETTE = [
 
 const PAINT_MATS = PAINT_PALETTE.map(
   (hex) =>
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       color: hex,
-      metalness: 0.45,
-      roughness: 0.32,
+      metalness: 0.52,
+      roughness: 0.24,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.14,
     })
 );
 
 const sharedMaterials = {
-  glass: new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.3 }),
-  tire: new THREE.MeshStandardMaterial({ color: 0x17191c, roughness: 0.85 }),
-  darkTrim: new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.6 }),
-  headlight: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xe0f2fe, emissiveIntensity: 1.5 }),
-  cargoWhite: new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.65 }),
-  busBody: new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.45, metalness: 0.2 }),
-  busStripe: new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.5 }),
-  riderJacket: new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 }),
-  helmet: new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25, metalness: 0.2 }),
+  glass: new THREE.MeshPhysicalMaterial({
+    color: 0x0b1220,
+    roughness: 0.08,
+    metalness: 0.35,
+    clearcoat: 1.0,
+  }),
+  tire: new THREE.MeshStandardMaterial({ color: 0x16191e, roughness: 0.86 }),
+  alloy: new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.85, roughness: 0.22 }),
+  chrome: new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.92, roughness: 0.16 }),
+  darkTrim: new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.55 }),
+  headlight: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xe0f2fe, emissiveIntensity: 1.7 }),
+  cargoWhite: new THREE.MeshStandardMaterial({ color: 0xedf2f7, roughness: 0.55, metalness: 0.1 }),
+  busBody: new THREE.MeshPhysicalMaterial({ color: 0xeab308, roughness: 0.32, metalness: 0.28, clearcoat: 0.65 }),
+  busStripe: new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.42 }),
+  marquee: new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: 1.4 }),
+  riderJacket: new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.68 }),
+  helmet: new THREE.MeshPhysicalMaterial({ color: 0xf8fafc, roughness: 0.18, metalness: 0.25, clearcoat: 0.9 }),
 };
 
 function createContactShadowTexture() {
@@ -38,13 +49,12 @@ function createContactShadowTexture() {
   c.height = 64;
   const ctx = c.getContext('2d');
   const grad = ctx.createRadialGradient(32, 32, 6, 32, 32, 31);
-  grad.addColorStop(0, 'rgba(0, 0, 0, 0.62)');
+  grad.addColorStop(0, 'rgba(0, 0, 0, 0.64)');
   grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.34)');
   grad.addColorStop(1, 'rgba(0, 0, 0, 0.0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 64, 64);
-  const tex = new THREE.CanvasTexture(c);
-  return tex;
+  return new THREE.CanvasTexture(c);
 }
 
 const sharedContactShadowMat = new THREE.MeshBasicMaterial({
@@ -58,219 +68,388 @@ const sharedContactShadowMat = new THREE.MeshBasicMaterial({
 const sharedContactShadowGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 
 const sharedGeos = {
-  wheelCyl: new THREE.CylinderGeometry(0.34, 0.34, 0.24, 14).rotateZ(Math.PI / 2),
-  truckWheelCyl: new THREE.CylinderGeometry(0.46, 0.46, 0.30, 14).rotateZ(Math.PI / 2),
-  motoWheelCyl: new THREE.CylinderGeometry(0.31, 0.31, 0.14, 14).rotateZ(Math.PI / 2),
+  wheelCyl: new THREE.CylinderGeometry(0.34, 0.34, 0.24, 16).rotateZ(Math.PI / 2),
+  rimCyl: new THREE.CylinderGeometry(0.21, 0.21, 0.255, 10).rotateZ(Math.PI / 2),
+  truckWheelCyl: new THREE.CylinderGeometry(0.46, 0.46, 0.30, 16).rotateZ(Math.PI / 2),
+  truckRimCyl: new THREE.CylinderGeometry(0.27, 0.27, 0.315, 10).rotateZ(Math.PI / 2),
+  motoWheelCyl: new THREE.CylinderGeometry(0.31, 0.31, 0.14, 16).rotateZ(Math.PI / 2),
+  motoRimCyl: new THREE.CylinderGeometry(0.19, 0.19, 0.15, 10).rotateZ(Math.PI / 2),
 };
 
-function addWheels(root, positions, geo) {
+// Real CC0 GLB traffic fleet using existing models in public/models/
+const CAR_GLB_VARIANTS = [
+  { url: './models/jdm_tuner.glb', length: 4.46, rotateY: Math.PI, halfWidth: 0.94, halfHeight: 0.72, maxSpeedKmh: 58 },
+  { url: './models/rally_hatch.glb', length: 4.26, rotateY: Math.PI, halfWidth: 0.92, halfHeight: 0.74, maxSpeedKmh: 54 },
+  { url: './models/muscle_car.glb', length: 4.70, rotateY: Math.PI, halfWidth: 0.96, halfHeight: 0.72, maxSpeedKmh: 60 },
+  { url: './models/hypercar.glb', length: 4.58, rotateY: Math.PI, halfWidth: 0.98, halfHeight: 0.66, maxSpeedKmh: 66 },
+];
+const SUV_GLB_VARIANTS = [
+  { url: './models/suv.glb', length: 4.86, rotateY: Math.PI, halfWidth: 1.02, halfHeight: 0.92, maxSpeedKmh: 50 },
+  { url: './models/coupe_suv.glb', length: 4.78, rotateY: Math.PI, halfWidth: 1.00, halfHeight: 0.88, maxSpeedKmh: 54 },
+];
+
+function addAlloyWheels(root, positions, tireGeo, rimGeo) {
   const wheels = [];
   for (const [x, y, z] of positions) {
-    const w = new THREE.Mesh(geo, sharedMaterials.tire);
-    w.position.set(x, y, z);
-    root.add(w);
-    wheels.push(w);
+    const grp = new THREE.Group();
+    grp.position.set(x, y, z);
+    const tire = new THREE.Mesh(tireGeo, sharedMaterials.tire);
+    const rim = new THREE.Mesh(rimGeo, sharedMaterials.alloy);
+    grp.add(tire, rim);
+    root.add(grp);
+    wheels.push(grp);
   }
   return wheels;
 }
 
 /**
- * Creates a procedural 3D traffic vehicle mesh for:
- * 'car' | 'suv' | 'truck' | 'bus' | 'motorcycle'
+ * Helper: builds a smooth beveled 2D side-profile extruded mesh aligned with -Z forward!
+ * Profile points are in (zForwardNegative, yUp) meters.
+ */
+function buildSideExtrude(pts, width, bevel = 0.08) {
+  const shape = new THREE.Shape();
+  shape.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) {
+    shape.lineTo(pts[i][0], pts[i][1]);
+  }
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(0.1, width - bevel * 2),
+    bevelEnabled: true,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments: 3,
+    curveSegments: 8,
+  });
+  geo.center();
+  // Rotate so shape X maps to world Z (front -Z) and extrude depth maps to world X (width)
+  geo.rotateY(-Math.PI / 2);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Smooth aerodynamic sedan / SUV placeholder silhouettes (shown only for ~100ms while GLB loads!)
+const sedProfileGeo = buildSideExtrude([
+  [-2.12, 0.24], [-2.10, 0.62], [-1.72, 0.78], [-1.05, 0.84],
+  [-0.50, 1.32], [0.68, 1.34], [1.28, 0.90], [2.04, 0.86],
+  [2.12, 0.56], [2.06, 0.24],
+], 1.84, 0.09);
+
+const suvProfileGeo = buildSideExtrude([
+  [-2.30, 0.30], [-2.26, 0.82], [-1.75, 0.98], [-1.08, 1.04],
+  [-0.52, 1.68], [1.76, 1.68], [2.22, 1.24], [2.30, 0.42], [2.18, 0.30],
+], 1.98, 0.10);
+
+const truckCabGeo = buildSideExtrude([
+  [-1.25, 0.40], [-1.22, 1.15], [-0.95, 1.50], [-0.62, 2.38],
+  [0.10, 2.86], [1.05, 2.86], [1.10, 0.40],
+], 2.24, 0.10);
+
+const truckCargoGeo = buildSideExtrude([
+  [-2.62, 0.72], [-2.62, 3.16], [2.62, 3.16], [2.62, 0.72],
+], 2.38, 0.08);
+
+const busShellGeo = buildSideExtrude([
+  [-4.65, 0.44], [-4.58, 1.85], [-4.22, 2.78], [-3.75, 2.94],
+  [4.35, 2.94], [4.62, 2.72], [4.68, 0.62], [4.45, 0.42],
+], 2.44, 0.12);
+
+const motoBodyGeo = buildSideExtrude([
+  [-0.82, 0.52], [-0.48, 0.92], [-0.08, 0.88], [0.24, 0.66],
+  [0.72, 0.82], [0.80, 0.64], [0.22, 0.38], [-0.54, 0.40],
+], 0.42, 0.06);
+
+function attachGLBToTrafficAgent(root, visualGroup, variant, brakeMat, fallbackLen, onLoaded) {
+  loadCarGLB(variant.url)
+    .then((gltfScene) => {
+      const box = new THREE.Box3().setFromObject(gltfScene);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+
+      const scale = variant.length / Math.max(0.01, size.z);
+      const wrap = new THREE.Group();
+      wrap.rotation.y = variant.rotateY;
+      wrap.scale.setScalar(scale);
+      gltfScene.position.set(-center.x, -box.min.y, -center.z);
+      wrap.add(gltfScene);
+
+      gltfScene.traverse((obj) => {
+        if (!obj.isMesh) return;
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        if (obj.material) {
+          const old = obj.material;
+          obj.material = new THREE.MeshPhysicalMaterial({
+            map: old.map || null,
+            normalMap: old.normalMap || null,
+            normalScale: new THREE.Vector2(0.5, 0.5),
+            roughnessMap: old.roughnessMap || null,
+            metalnessMap: old.metalnessMap || null,
+            color: old.color ? old.color.clone() : new THREE.Color(0xffffff),
+            metalness: 0.28,
+            roughness: 0.52,
+            clearcoat: 0.45,
+            clearcoatRoughness: 0.22,
+            envMapIntensity: 1.25,
+          });
+        }
+      });
+
+      // Clear fallback & replace with authentic GLB car model
+      while (visualGroup.children.length > 0) {
+        visualGroup.remove(visualGroup.children[0]);
+      }
+      visualGroup.add(wrap);
+
+      // Subtle glowing taillight/headlight bars tucked cleanly to scaled GLB ends
+      const scaledH = size.y * scale;
+      const scaledW = size.x * scale;
+      const hl = new THREE.Mesh(
+        new THREE.BoxGeometry(scaledW * 0.68, 0.09, 0.06),
+        sharedMaterials.headlight
+      );
+      hl.position.set(0, scaledH * 0.44, -variant.length * 0.49);
+      const tl = new THREE.Mesh(
+        new THREE.BoxGeometry(scaledW * 0.72, 0.10, 0.06),
+        brakeMat
+      );
+      tl.position.set(0, scaledH * 0.52, variant.length * 0.49);
+      visualGroup.add(hl, tl);
+
+      if (onLoaded) onLoaded();
+    })
+    .catch(() => {
+      // Keep smooth beveled fallback silhouette if offline/failed
+    });
+}
+
+/**
+ * Creates a realistic traffic vehicle mesh:
+ * - 'car' & 'suv' use real cached GLB models from public/models/ (smooth sculpted fallback on frame 0!)
+ * - 'truck', 'bus', 'motorcycle' use smooth beveled ExtrudeGeometry coachwork (ZERO boxy blocks!)
  * Forward direction is -Z (matches player car convention).
  */
 export function createTrafficVehicleMesh(type, colorIndex = 0) {
   const root = new THREE.Group();
+  const visualGroup = new THREE.Group();
+  root.add(visualGroup);
+
   const paintMat = PAINT_MATS[colorIndex % PAINT_MATS.length];
   const brakeMat = new THREE.MeshStandardMaterial({
     color: 0x7f1d1d,
     emissive: 0xff1f1f,
     emissiveIntensity: 0.6,
-    roughness: 0.25,
+    roughness: 0.22,
   });
 
   let wheels = [];
   let length = 4.4;
   let halfWidth = 0.95;
   let halfHeight = 0.75;
-  let maxSpeedKmh = 52;
+  let maxSpeedKmh = 54;
 
-  if (type === 'car') {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.62, 4.3), paintMat);
-    body.position.y = 0.60;
-    body.castShadow = true;
-    body.receiveShadow = true;
-    root.add(body);
+  if (type === 'car' || type === 'suv') {
+    const isSuv = type === 'suv';
+    const variants = isSuv ? SUV_GLB_VARIANTS : CAR_GLB_VARIANTS;
+    const variant = variants[colorIndex % variants.length];
+    length = variant.length;
+    halfWidth = variant.halfWidth;
+    halfHeight = variant.halfHeight;
+    maxSpeedKmh = variant.maxSpeedKmh;
 
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.52, 2.05), sharedMaterials.glass);
-    cabin.position.set(0, 1.14, 0.12);
-    root.add(cabin);
+    // Frame-0 smooth sculpted aerodynamic silhouette (replaced cleanly by GLB!)
+    const shell = new THREE.Mesh(isSuv ? suvProfileGeo : sedProfileGeo, paintMat);
+    shell.position.y = isSuv ? 1.0 : 0.80;
+    shell.castShadow = true;
+    shell.receiveShadow = true;
+    visualGroup.add(shell);
 
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.50, 0.08, 1.45), paintMat);
-    roof.position.set(0, 1.42, 0.15);
-    root.add(roof);
-
-    const hl = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.14, 0.08), sharedMaterials.headlight);
-    hl.position.set(0, 0.64, -2.14);
-    root.add(hl);
-
-    const tl = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.14, 0.08), brakeMat);
-    tl.position.set(0, 0.68, 2.14);
-    root.add(tl);
-
-    wheels = addWheels(
-      root,
-      [[-0.88, 0.34, -1.32], [0.88, 0.34, -1.32], [-0.88, 0.34, 1.32], [0.88, 0.34, 1.32]],
-      sharedGeos.wheelCyl
+    const glassBand = new THREE.Mesh(
+      new THREE.BoxGeometry(isSuv ? 1.84 : 1.62, isSuv ? 0.50 : 0.42, isSuv ? 2.5 : 1.85),
+      sharedMaterials.glass
     );
-    length = 4.3;
-    halfWidth = 0.94;
-    halfHeight = 0.75;
-    maxSpeedKmh = 54;
-  } else if (type === 'suv') {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.78, 4.65), paintMat);
-    body.position.y = 0.74;
-    body.castShadow = true;
-    body.receiveShadow = true;
-    root.add(body);
+    glassBand.position.set(0, isSuv ? 1.38 : 1.14, isSuv ? 0.32 : 0.14);
+    visualGroup.add(glassBand);
 
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.64, 2.75), sharedMaterials.glass);
-    cabin.position.set(0, 1.42, 0.42);
-    root.add(cabin);
-
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.70, 0.10, 2.35), paintMat);
-    roof.position.set(0, 1.76, 0.44);
-    root.add(roof);
-
-    const hl = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.16, 0.08), sharedMaterials.headlight);
-    hl.position.set(0, 0.80, -2.32);
-    root.add(hl);
-
-    const tl = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.16, 0.08), brakeMat);
-    tl.position.set(0, 0.84, 2.32);
-    root.add(tl);
-
-    wheels = addWheels(
-      root,
-      [[-0.95, 0.46, -1.42], [0.95, 0.46, -1.42], [-0.95, 0.46, 1.42], [0.95, 0.46, 1.42]],
-      sharedGeos.truckWheelCyl
+    wheels = addAlloyWheels(
+      visualGroup,
+      isSuv
+        ? [[-0.94, 0.46, -1.42], [0.94, 0.46, -1.42], [-0.94, 0.46, 1.42], [0.94, 0.46, 1.42]]
+        : [[-0.88, 0.34, -1.32], [0.88, 0.34, -1.32], [-0.88, 0.34, 1.32], [0.88, 0.34, 1.32]],
+      isSuv ? sharedGeos.truckWheelCyl : sharedGeos.wheelCyl,
+      isSuv ? sharedGeos.truckRimCyl : sharedGeos.rimCyl
     );
-    length = 4.65;
-    halfWidth = 1.0;
-    halfHeight = 0.92;
-    maxSpeedKmh = 50;
-  } else if (type === 'truck') {
-    // Cab
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(2.26, 1.85, 2.1), paintMat);
-    cab.position.set(0, 1.38, -2.15);
+
+    const agentObj = {
+      root,
+      wheels,
+      brakeMat,
+      length,
+      halfWidth,
+      halfHeight,
+      maxSpeedKmh,
+    };
+    attachGLBToTrafficAgent(root, visualGroup, variant, brakeMat, length, () => {
+      // Single-mesh CC0 GLBs don't expose separate rotating wheel nodes
+      agentObj.wheels = [];
+    });
+
+    const contactQuad = new THREE.Mesh(sharedContactShadowGeo, sharedContactShadowMat);
+    contactQuad.position.set(0, 0.035, 0);
+    contactQuad.scale.set(halfWidth * 2.55, 1, length * 1.18);
+    root.add(contactQuad);
+    return agentObj;
+  }
+
+  if (type === 'truck') {
+    // Aerodynamic beveled highway semi-box truck with windshield fairing, exhaust stacks & fuel tanks
+    const cab = new THREE.Mesh(truckCabGeo, paintMat);
+    cab.position.set(0, 1.62, -2.05);
     cab.castShadow = true;
-    root.add(cab);
+    cab.receiveShadow = true;
+    visualGroup.add(cab);
 
-    const windshield = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.72, 0.1), sharedMaterials.glass);
-    windshield.position.set(0, 1.75, -3.18);
-    root.add(windshield);
+    const windshield = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.72, 0.14), sharedMaterials.glass);
+    windshield.position.set(0, 1.92, -3.02);
+    windshield.rotation.x = -0.34;
+    visualGroup.add(windshield);
 
-    // Cargo box
-    const cargo = new THREE.Mesh(new THREE.BoxGeometry(2.38, 2.45, 5.2), sharedMaterials.cargoWhite);
-    cargo.position.set(0, 1.78, 1.65);
+    const grille = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.62, 0.10), sharedMaterials.chrome);
+    grille.position.set(0, 0.96, -3.32);
+    visualGroup.add(grille);
+
+    const cargo = new THREE.Mesh(truckCargoGeo, sharedMaterials.cargoWhite);
+    cargo.position.set(0, 1.94, 1.72);
     cargo.castShadow = true;
     cargo.receiveShadow = true;
-    root.add(cargo);
+    visualGroup.add(cargo);
 
-    const hl = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.18, 0.08), sharedMaterials.headlight);
-    hl.position.set(0, 0.82, -3.21);
-    root.add(hl);
+    // Chrome dual exhaust stacks & side fuel tanks
+    for (const s of [-1, 1]) {
+      const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.3, 8), sharedMaterials.chrome);
+      stack.position.set(s * 1.14, 2.05, -0.96);
+      visualGroup.add(stack);
 
-    const tl = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.2, 0.08), brakeMat);
-    tl.position.set(0, 0.88, 4.25);
-    root.add(tl);
+      const tank = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.24, 0.24, 1.15, 10).rotateX(Math.PI / 2),
+        sharedMaterials.alloy
+      );
+      tank.position.set(s * 1.0, 0.60, -0.35);
+      visualGroup.add(tank);
+    }
 
-    wheels = addWheels(
-      root,
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.18, 0.08), sharedMaterials.headlight);
+    hl.position.set(0, 0.80, -3.33);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.20, 0.08), brakeMat);
+    tl.position.set(0, 0.88, 4.38);
+    visualGroup.add(hl, tl);
+
+    wheels = addAlloyWheels(
+      visualGroup,
       [
-        [-1.08, 0.46, -2.15], [1.08, 0.46, -2.15],
-        [-1.08, 0.46, 1.45], [1.08, 0.46, 1.45],
-        [-1.08, 0.46, 2.95], [1.08, 0.46, 2.95],
+        [-1.08, 0.46, -2.18], [1.08, 0.46, -2.18],
+        [-1.08, 0.46, 1.48], [1.08, 0.46, 1.48],
+        [-1.08, 0.46, 2.98], [1.08, 0.46, 2.98],
       ],
-      sharedGeos.truckWheelCyl
+      sharedGeos.truckWheelCyl,
+      sharedGeos.truckRimCyl
     );
-    length = 7.5;
-    halfWidth = 1.2;
-    halfHeight = 1.48;
-    maxSpeedKmh = 44;
+    length = 7.7;
+    halfWidth = 1.22;
+    halfHeight = 1.56;
+    maxSpeedKmh = 46;
   } else if (type === 'bus') {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(2.42, 2.25, 9.2), sharedMaterials.busBody);
-    body.position.set(0, 1.56, 0);
+    // Sleek rounded panoramic coach bus with rooftop AC pods & glowing route marquee
+    const body = new THREE.Mesh(busShellGeo, sharedMaterials.busBody);
+    body.position.set(0, 1.68, 0);
     body.castShadow = true;
     body.receiveShadow = true;
-    root.add(body);
+    visualGroup.add(body);
 
-    const winBand = new THREE.Mesh(new THREE.BoxGeometry(2.46, 0.78, 8.2), sharedMaterials.glass);
-    winBand.position.set(0, 1.98, -0.15);
-    root.add(winBand);
+    const winBand = new THREE.Mesh(new THREE.BoxGeometry(2.48, 0.84, 8.3), sharedMaterials.glass);
+    winBand.position.set(0, 2.02, -0.10);
+    visualGroup.add(winBand);
 
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.35, 9.22), sharedMaterials.busStripe);
-    stripe.position.set(0, 1.05, 0);
-    root.add(stripe);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.49, 0.30, 8.95), sharedMaterials.busStripe);
+    stripe.position.set(0, 1.10, 0.02);
+    visualGroup.add(stripe);
 
-    const hl = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.2, 0.08), sharedMaterials.headlight);
-    hl.position.set(0, 0.85, -4.61);
-    root.add(hl);
+    const marquee = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.26, 0.12), sharedMaterials.marquee);
+    marquee.position.set(0, 2.66, -4.46);
+    visualGroup.add(marquee);
 
-    const tl = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.22, 0.08), brakeMat);
-    tl.position.set(0, 0.92, 4.61);
-    root.add(tl);
+    // Rooftop HVAC climate units
+    for (const az of [-2.0, 1.8]) {
+      const ac = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.28, 1.65), sharedMaterials.cargoWhite);
+      ac.position.set(0, 3.06, az);
+      visualGroup.add(ac);
+    }
 
-    wheels = addWheels(
-      root,
-      [[-1.12, 0.46, -2.85], [1.12, 0.46, -2.85], [-1.12, 0.46, 2.75], [1.12, 0.46, 2.75]],
-      sharedGeos.truckWheelCyl
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.18, 0.08), sharedMaterials.headlight);
+    hl.position.set(0, 0.84, -4.66);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.22, 0.08), brakeMat);
+    tl.position.set(0, 0.90, 4.68);
+    visualGroup.add(hl, tl);
+
+    wheels = addAlloyWheels(
+      visualGroup,
+      [[-1.14, 0.46, -2.85], [1.14, 0.46, -2.85], [-1.14, 0.46, 2.75], [1.14, 0.46, 2.75]],
+      sharedGeos.truckWheelCyl,
+      sharedGeos.truckRimCyl
     );
-    length = 9.2;
-    halfWidth = 1.22;
-    halfHeight = 1.38;
-    maxSpeedKmh = 42;
+    length = 9.3;
+    halfWidth = 1.24;
+    halfHeight = 1.48;
+    maxSpeedKmh = 44;
   } else {
-    // Motorcycle + Rider
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, 1.65), paintMat);
-    frame.position.set(0, 0.62, 0);
-    frame.castShadow = true;
-    root.add(frame);
+    // Sculpted fairing sport motorcycle + rider
+    const body = new THREE.Mesh(motoBodyGeo, paintMat);
+    body.position.set(0, 0.72, 0);
+    body.castShadow = true;
+    visualGroup.add(body);
 
-    const fairing = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.44, 0.58), paintMat);
-    fairing.position.set(0, 0.86, -0.58);
-    root.add(fairing);
+    const screen = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.30, 0.08), sharedMaterials.glass);
+    screen.position.set(0, 1.12, -0.58);
+    screen.rotation.x = 0.65;
+    visualGroup.add(screen);
 
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.62, 0.32), sharedMaterials.riderJacket);
-    torso.position.set(0, 1.18, 0.08);
-    torso.rotation.x = -0.35;
+    const exhaust = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.055, 0.075, 0.68, 8).rotateX(Math.PI / 2 - 0.32),
+      sharedMaterials.chrome
+    );
+    exhaust.position.set(0.24, 0.48, 0.42);
+    visualGroup.add(exhaust);
+
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.34, 6, 8), sharedMaterials.riderJacket);
+    torso.position.set(0, 1.22, 0.06);
+    torso.rotation.x = -0.42;
     torso.castShadow = true;
-    root.add(torso);
+    visualGroup.add(torso);
 
-    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 10), sharedMaterials.helmet);
-    helmet.position.set(0, 1.58, -0.06);
-    root.add(helmet);
+    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 12), sharedMaterials.helmet);
+    helmet.position.set(0, 1.60, -0.08);
+    visualGroup.add(helmet);
 
     const hl = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.08), sharedMaterials.headlight);
-    hl.position.set(0, 0.84, -0.88);
-    root.add(hl);
+    hl.position.set(0, 0.84, -0.86);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.10, 0.08), brakeMat);
+    tl.position.set(0, 0.80, 0.84);
+    visualGroup.add(hl, tl);
 
-    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.08), brakeMat);
-    tl.position.set(0, 0.80, 0.85);
-    root.add(tl);
-
-    wheels = addWheels(
-      root,
+    wheels = addAlloyWheels(
+      visualGroup,
       [[0, 0.31, -0.68], [0, 0.31, 0.68]],
-      sharedGeos.motoWheelCyl
+      sharedGeos.motoWheelCyl,
+      sharedGeos.motoRimCyl
     );
     length = 2.1;
     halfWidth = 0.42;
     halfHeight = 0.82;
-    maxSpeedKmh = 62;
+    maxSpeedKmh = 64;
   }
 
-  // Vale-style radial contact shadow quad grounds every traffic vehicle onto asphalt!
   const contactQuad = new THREE.Mesh(sharedContactShadowGeo, sharedContactShadowMat);
   contactQuad.position.set(0, 0.035, 0);
   contactQuad.scale.set(halfWidth * 2.55, 1, length * 1.18);

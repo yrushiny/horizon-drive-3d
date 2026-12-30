@@ -21,12 +21,13 @@ function getLaneOffset(route, laneSlot) {
   }
   const halfW = route.width * 0.5;
   if (route.roadType === 'highway') {
-    const inner = route.design === 'bridge' ? 2.8 : 3.2;
-    const outer = Math.min(halfW - 2.6, 7.2);
+    if (route.design === 'bridge') return laneSlot === 1 ? 7.6 : 3.2;
+    const inner = 4.8;
+    const outer = Math.min(halfW - 3.2, 10.6);
     return laneSlot === 1 ? outer : inner;
   }
   if (route.roadType === 'city') {
-    if (route.lanes >= 4) return laneSlot === 1 ? Math.min(halfW - 2.6, 5.6) : 2.4;
+    if (route.lanes >= 4) return laneSlot === 1 ? Math.min(halfW - 2.6, 6.2) : 2.6;
     return Math.min(halfW - 2.4, 3.2);
   }
   // Rural / village / touge roads: keep vehicles comfortably inside right lane
@@ -129,8 +130,12 @@ export class TrafficManager {
       'city_center_ave',
       'city_harbor_blvd',
       'city_north_ring',
+      'city_downtown_south',
+      'city_west_blvd',
       'city_west_ave',
       'city_east_ave',
+      'city_east_blvd',
+      'city_far_east_ave',
       'express_central',
       'express_coastal_east',
       'express_coastal_north',

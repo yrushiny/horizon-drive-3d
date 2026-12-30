@@ -69,9 +69,9 @@ function computeNaturalElevation(x, z) {
   const lakeMask = 1 - smoothstep(0.65, 1.05, lakeDist);
 
   const cityMask =
-    (1 - smoothstep(320, 420, Math.abs(x))) *
+    (1 - smoothstep(405, 475, Math.abs(x))) *
     smoothstep(180, 250, z) *
-    (1 - smoothstep(660, 740, z));
+    (1 - smoothstep(735, 815, z));
 
   const circuitMask =
     smoothstep(-760, -680, x) *
@@ -155,7 +155,7 @@ export function getBiomeAt(x, z, y = getTerrainHeight(x, z)) {
   if (y < SEA_LEVEL + 3.0 && (x > 760 || z > 840)) return 'beach';
   if (y > 98) return 'snow';
   if (y > 52) return 'alpine_rock';
-  if (z > 220 && Math.abs(x) < 340) return 'city';
+  if (z > 220 && z < 760 && x > -320 && x < 415) return 'city';
   if (x < -270 && x > -710 && z > 260 && z < 630) return 'city';
   if (z < -960 || x < -1280) return 'forest';
   return 'valley';
@@ -192,21 +192,60 @@ export class ChunkedTerrainManager {
       roughness: 0.94,
       metalness: 0.0,
     });
-    // Combined world-space macro breakup + Vale-inspired baked Canopy AO field!
+    // Combined macro breakup + Image 2 stratified alpine rock cliffs + Image 5 golden meadow grass + Vale Canopy AO!
     this.terrainMat.onBeforeCompile = (shader) => {
       shader.uniforms.uCanopyAO = this.canopyUniform;
       shader.uniforms.uHasCanopyAO = this.hasCanopyUniform;
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', `#include <common>\nvarying vec3 vTerWPos;`)
-        .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>\nvTerWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+        .replace('#include <common>', `#include <common>\nvarying vec3 vTerWPos;\nvarying vec3 vTerWNormal;`)
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+           vTerWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+           vTerWNormal = normalize(mat3(modelMatrix) * objectNormal);`
+        );
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\nvarying vec3 vTerWPos;\nuniform sampler2D uCanopyAO;\nuniform float uHasCanopyAO;`)
+        .replace(
+          '#include <common>',
+          `#include <common>
+           varying vec3 vTerWPos;
+           varying vec3 vTerWNormal;
+           uniform sampler2D uCanopyAO;
+           uniform float uHasCanopyAO;
+           float tHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+           float tNoise(vec2 p) {
+             vec2 i = floor(p);
+             vec2 f = fract(p);
+             f = f * f * (3.0 - 2.0 * f);
+             return mix(mix(tHash(i), tHash(i + vec2(1.0, 0.0)), f.x),
+                        mix(tHash(i + vec2(0.0, 1.0)), tHash(i + vec2(1.0, 1.0)), f.x), f.y);
+           }`
+        )
         .replace(
           '#include <map_fragment>',
           `#include <map_fragment>
            float m1 = sin(vTerWPos.x * 0.011) * cos(vTerWPos.z * 0.01287);
            float m2 = sin((vTerWPos.x + vTerWPos.z) * 0.00473);
-           diffuseColor.rgb *= (1.0 + (m1 * 0.6 + m2 * 0.4) * 0.16);
+           float patchN = tNoise(vTerWPos.xz * 0.022) * 0.65 + tNoise(vTerWPos.xz * 0.075) * 0.35;
+
+           // Image 1 & 5: blend warm golden-ochre dry meadow patches into open valleys (non-city, low elevation)
+           float openPlainMask = (1.0 - smoothstep(14.0, 42.0, vTerWPos.y)) * smoothstep(260.0, 620.0, abs(vTerWPos.x) + max(0.0, 260.0 - vTerWPos.z));
+           vec3 dryMeadow = vec3(0.42, 0.31, 0.14) * (0.85 + patchN * 0.35);
+           diffuseColor.rgb = mix(diffuseColor.rgb, dryMeadow, openPlainMask * smoothstep(0.38, 0.72, patchN) * 0.72);
+
+           // Image 2: rich emerald alpine slope boost on steep green hills
+           float hillMask = smoothstep(16.0, 68.0, vTerWPos.y) * (1.0 - smoothstep(95.0, 130.0, vTerWPos.y));
+           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.84, 1.18, 0.76), hillMask * 0.45);
+
+           // Image 2: sharp horizontally stratified dark-charcoal/slate cliff rock on steep faces!
+           float terSlope = 1.0 - clamp(vTerWNormal.y, 0.0, 1.0);
+           float cliffMask = smoothstep(0.11, 0.28, terSlope + (patchN - 0.5) * 0.08) * smoothstep(8.0, 28.0, vTerWPos.y);
+           float strata = sin(vTerWPos.y * 0.95 + tNoise(vTerWPos.xz * 0.08) * 3.8) * 0.5 + 0.5;
+           float rockGrain = tNoise(vTerWPos.xz * 0.25 + vec2(vTerWPos.y * 0.15, 0.0));
+           vec3 cliffCol = mix(vec3(0.14, 0.16, 0.19), vec3(0.38, 0.41, 0.44), strata * 0.55 + rockGrain * 0.45);
+           diffuseColor.rgb = mix(diffuseColor.rgb, cliffCol, cliffMask);
+
+           diffuseColor.rgb *= (1.0 + (m1 * 0.6 + m2 * 0.4) * 0.14);
            if (uHasCanopyAO > 0.5) {
              vec2 aoUv = (vTerWPos.xz + 2400.0) / 4800.0;
              float cAo = texture2D(uCanopyAO, aoUv).r;
@@ -215,7 +254,7 @@ export class ChunkedTerrainManager {
         )
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + m1 * 0.08, 0.12, 0.99);`);
     };
-    this.terrainMat.customProgramCacheKey = () => 'terrain_macro_canopy_ao_v1';
+    this.terrainMat.customProgramCacheKey = () => 'terrain_alpine_cliff_meadow_ao_v2';
 
     const cols = 16;
     const rows = 16;
@@ -223,11 +262,11 @@ export class ChunkedTerrainManager {
     const chunkD = GRID_SPAN_Z / rows;
 
     const cBeach = new THREE.Color(0xcab384);
-    const cValley = new THREE.Color(0x526734);
-    const cForest = new THREE.Color(0x223421);
-    const cRock = new THREE.Color(0x525b66);
-    const cSnow = new THREE.Color(0xedf2f8);
-    const cCity = new THREE.Color(0x4b5540);
+    const cValley = new THREE.Color(0x556c32);
+    const cForest = new THREE.Color(0x1f361e);
+    const cRock = new THREE.Color(0x4b535d);
+    const cSnow = new THREE.Color(0xeef3f9);
+    const cCity = new THREE.Color(0x4b5542);
     const tmpCol = new THREE.Color();
 
     for (let r = 0; r < rows; r++) {

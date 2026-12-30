@@ -20,6 +20,7 @@ export class Minimap {
     this.miniCtx = this.miniCanvas?.getContext('2d') || null;
     this.fullCtx = this.fullCanvas?.getContext('2d') || null;
     this.expanded = false;
+    this._miniAccum = 1; // Force immediate first draw
 
     this._bindEvents();
     this._setupCanvases();
@@ -64,11 +65,17 @@ export class Minimap {
     this.fullOverlay?.classList.toggle('hidden', !state);
   }
 
-  update(vehicle, trafficAgents = []) {
+  update(vehicle, trafficAgents = [], dt = 0.016, isMobile = false) {
     _forward.set(0, 0, -1).applyQuaternion(vehicle.quaternion);
     const headingRad = Math.atan2(_forward.x, -_forward.z);
 
-    this._drawMini(vehicle.position.x, vehicle.position.z, headingRad, trafficAgents);
+    // Throttle Canvas2D minimap redraws to ~20 Hz on mobile (saves CPU with smooth visuals)
+    this._miniAccum += dt;
+    const interval = isMobile ? 0.05 : 0.0;
+    if (this._miniAccum >= interval) {
+      this._miniAccum = 0;
+      this._drawMini(vehicle.position.x, vehicle.position.z, headingRad, trafficAgents);
+    }
     if (this.expanded) {
       this._drawFull(vehicle.position.x, vehicle.position.z, headingRad, trafficAgents);
     }
