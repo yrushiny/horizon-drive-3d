@@ -199,8 +199,11 @@ export class EnvironmentController {
     this.timeOfDay = 17.85; // Start in FH6 Golden Hour sunset
     this.timeSpeed = 1 / 75; // Slower natural golden-hour drift (1 game-hour / 75s)
     this.weather = 'CLEAR';
+    this.autoWeather = false;
+    this._weatherTimer = 0;
     this.wetness = 0;
     this.isNight = false;
+    this.rainOverlayEl = document.getElementById('rain-lens-overlay');
 
     this._envTimer = 0;
     this._lastEnvHour = -1;
@@ -406,6 +409,21 @@ export class EnvironmentController {
   update(dt, playerPos, carMesh) {
     this.timeOfDay = (this.timeOfDay + dt * this.timeSpeed) % 24;
     this._cloudTime += dt;
+
+    // Optional smooth dynamic weather cycling every ~105 seconds
+    if (this.autoWeather && dt > 0) {
+      this._weatherTimer += dt;
+      if (this._weatherTimer > 105) {
+        this._weatherTimer = 0;
+        this.cycleWeather();
+      }
+    }
+    if (this.rainOverlayEl) {
+      this.rainOverlayEl.classList.toggle(
+        'active',
+        this.weather === 'RAIN' && this.qualityProfile !== 'LOW' && !document.body.classList.contains('photo-mode-active')
+      );
+    }
 
     // Sample sky keyframe curve
     let k0 = SKY_KEYS[0];

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TrafficLightController, buildTrafficRoutes, sampleRouteAt } from './trafficGraph.js';
-import { createTrafficVehicleMesh } from './trafficMeshes.js';
+import { createTrafficVehicleMesh, setTrafficHeadlightPoolIntensity } from './trafficMeshes.js';
 import { INTERSECTIONS, searchRoadSurface } from './worldData.js';
 import { getTerrainHeight } from './terrain.js';
 
@@ -96,7 +96,7 @@ function getRoadSurfaceHeight(x, z) {
   const s = searchRoadSurface(x, z);
   if (s.road && s.dist <= s.halfW + 3.0) {
     const layer = s.road.layer ?? (s.road.design === 'roundabout' ? 3 : 2);
-    const off = layer === 4 ? 0.11 : layer === 3 ? 0.088 : layer === 2 ? 0.065 : layer === 1 ? 0.045 : 0.025;
+    const off = layer === 4 ? 0.05 : layer === 3 ? 0.04 : layer === 2 ? 0.035 : layer === 1 ? 0.03 : 0.02;
     return s.roadY + off;
   }
   return getTerrainHeight(x, z);
@@ -482,7 +482,11 @@ export class TrafficManager {
     }
   }
 
-  syncVisuals(frameDt, playerPos) {
+  syncVisuals(frameDt, playerPos, showHeadlights = false, isNight = false) {
+    this._blinkTime = (this._blinkTime || 0) + frameDt;
+    const hazardBlink = Math.sin(this._blinkTime * 9.0) > 0 ? 3.2 : 0.0;
+    setTrafficHeadlightPoolIntensity(showHeadlights, isNight);
+
     for (const agent of this.agents) {
       const m = agent.meshInfo;
       const distSq =
@@ -503,6 +507,10 @@ export class TrafficManager {
         w.rotation.x = -agent.wheelSpin;
       }
       m.brakeMat.emissiveIntensity = agent.braking ? 3.6 : 0.6;
+      if (m.hlPool) m.hlPool.visible = showHeadlights && distSq < 22500;
+      if (m.signalMat) {
+        m.signalMat.emissiveIntensity = agent.stunTimer > 0 ? hazardBlink : 0.0;
+      }
     }
   }
 }

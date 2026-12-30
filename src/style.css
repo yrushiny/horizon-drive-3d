@@ -1418,3 +1418,107 @@ body {
     padding: 7px 11px;
   }
 }
+
+/* --- Freeze-Frame Photo Mode --- */
+body.photo-mode-active #hud .hud-top-left,
+body.photo-mode-active #hud .hud-top-right,
+body.photo-mode-active #hud .hud-menu-panel,
+body.photo-mode-active #hud .radio-widget,
+body.photo-mode-active #hud .touch-controls,
+body.photo-mode-active #hud .lap-hud,
+body.photo-mode-active #hud .interact-prompt {
+  display: none !important;
+}
+
+.photo-mode-panel {
+  position: fixed;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 12px 18px;
+  border-radius: 16px;
+  background: rgba(11, 15, 24, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(12px);
+  color: #f8fafc;
+  z-index: 60;
+  pointer-events: auto;
+  max-width: calc(100vw - 24px);
+}
+
+.photo-mode-panel.pm-minimized .pm-sliders,
+.photo-mode-panel.pm-minimized #pm-snap,
+.photo-mode-panel.pm-minimized #pm-exit {
+  display: none;
+}
+
+.pm-sliders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+.pm-sliders label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #cbd5e1;
+}
+
+.pm-sliders input[type='range'] {
+  width: 82px;
+  accent-color: #f59e0b;
+}
+
+.pm-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.pm-btn {
+  padding: 7px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.10);
+  color: #f8fafc;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+}
+
+.pm-btn-primary {
+  background: #f59e0b;
+  border-color: #fbbf24;
+  color: #0b0f18;
+}
+
+/* --- Phase 7: Subtle CSS Rain Droplets Lens Overlay --- */
+.rain-lens-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 8;
+  opacity: 0;
+  transition: opacity 0.8s ease;
+  background-image:
+    radial-gradient(circle at 12% 24%, rgba(255, 255, 255, 0.22) 0 2px, transparent 4px),
+    radial-gradient(circle at 86% 18%, rgba(255, 255, 255, 0.18) 0 3px, transparent 6px),
+    radial-gradient(circle at 18% 76%, rgba(255, 255, 255, 0.18) 0 2.5px, transparent 5px),
+    radial-gradient(circle at 82% 72%, rgba(255, 255, 255, 0.20) 0 2px, transparent 4.5px),
+    radial-gradient(circle at 46% 12%, rgba(255, 255, 255, 0.14) 0 2px, transparent 4px),
+    radial-gradient(circle at 68% 88%, rgba(255, 255, 255, 0.16) 0 2.5px, transparent 5px);
+}
+
+.rain-lens-overlay.active {
+  opacity: 1;
+}

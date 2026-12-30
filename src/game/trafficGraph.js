@@ -27,7 +27,7 @@ function buildArcLengthTable(pts) {
 }
 
 function getRoadLayerY(layer) {
-  return layer === 4 ? 0.11 : layer === 3 ? 0.085 : layer === 2 ? 0.065 : layer === 1 ? 0.045 : 0.025;
+  return layer === 4 ? 0.05 : layer === 3 ? 0.04 : layer === 2 ? 0.035 : layer === 1 ? 0.03 : 0.02;
 }
 
 const EXCLUDED_ROADS = new Set([
@@ -100,7 +100,7 @@ export function buildTrafficRoutes() {
       const z = rb.z - Math.sin(a) * midR;
       const tx = -Math.sin(a);
       const tz = -Math.cos(a);
-      pts.push({ x, z, y: rb.baseY + 0.088, tx, tz });
+      pts.push({ x, z, y: rb.baseY + 0.042, tx, tz });
     }
     const { cum, totalLen } = buildArcLengthTable(pts);
     routes.push({

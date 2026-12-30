@@ -1275,9 +1275,42 @@ export class FoliageSystem {
 
     // Dense player-centered 3D curved grass strand field (7,056 swaying clumps, 1 draw call!)
     this.grassField = new GrassFieldSystem(scene);
+    this.season = 'SPRING';
+  }
+
+  setSeason(seasonId) {
+    this.season = seasonId || 'SPRING';
+    const [coniferMat, broadleafMat, sakuraMat, grassMat] = this.materials;
+    if (seasonId === 'AUTUMN') {
+      broadleafMat?.color.setHex(0xe89b3c);
+      sakuraMat?.color.setHex(0xd97442);
+      coniferMat?.color.setHex(0x889c78);
+      grassMat?.color.setHex(0xdca85b);
+    } else if (seasonId === 'SUMMER') {
+      broadleafMat?.color.setHex(0x7fb062);
+      sakuraMat?.color.setHex(0x73a858);
+      coniferMat?.color.setHex(0x78986c);
+      grassMat?.color.setHex(0x96c06e);
+    } else if (seasonId === 'WINTER') {
+      broadleafMat?.color.setHex(0xcbd5e1);
+      sakuraMat?.color.setHex(0xe2e8f0);
+      coniferMat?.color.setHex(0xb8c8d4);
+      grassMat?.color.setHex(0xd1dae2);
+    } else {
+      // SPRING
+      broadleafMat?.color.setHex(0xffffff);
+      sakuraMat?.color.setHex(0xffffff);
+      coniferMat?.color.setHex(0xffffff);
+      grassMat?.color.setHex(0xffffff);
+    }
+    this.grassField?.setSeason(seasonId);
+    if (this.petalPoints) {
+      this.petalPoints.visible = seasonId !== 'SUMMER' && this._quality !== 'LOW';
+    }
   }
 
   setQuality(profile) {
+    this._quality = profile;
     const scale = profile === 'LOW' ? 0.35 : profile === 'MEDIUM' ? 0.68 : 1.0;
     const allowCrownShadow = profile === 'HIGH';
     for (const layer of this.layers) {

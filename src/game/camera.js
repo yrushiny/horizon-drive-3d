@@ -34,6 +34,9 @@ export class ChaseCamera {
     this.height = 2.85;
     this.workshopPreview = false;
     this.orbitAngle = 0.6;
+    this._rollSmooth = 0;
+    this._pitchSmooth = 0;
+    this._shakeTime = 0;
   }
 
   setWorkshopPreview(enabled) {
@@ -164,11 +167,26 @@ export class ChaseCamera {
     const posAlpha = 1 - Math.exp(-8.0 * dt);
     const lookAlpha = 1 - Math.exp(-11.0 * dt);
 
+    // Subtle off-road gravel/grass rumble vibration scaled by speed
+    this._shakeTime += dt * 36.0;
+    const isOffroad = vehicle.primarySurfaceLabel && vehicle.primarySurfaceLabel !== 'Asphalt' && vehicle.primarySurfaceLabel !== 'Wet Asphalt';
+    const rumbleAmt = isOffroad ? Math.min(0.065, speedRatio * 0.085) : 0;
+    _desiredPos.x += Math.sin(this._shakeTime * 1.13) * rumbleAmt;
+    _desiredPos.y += Math.cos(this._shakeTime * 1.71) * rumbleAmt * 0.7;
+
+    // G-force braking nose-dive / launch squat & subtle corner roll
+    const targetPitch = THREE.MathUtils.clamp(-(vehicle.longAccel || 0) * 0.008, -0.055, 0.055);
+    const targetRoll = THREE.MathUtils.clamp(-(vehicle.latAccel || 0) * 0.0028, -0.042, 0.042);
+    this._pitchSmooth = THREE.MathUtils.lerp(this._pitchSmooth, targetPitch, Math.min(1, dt * 6));
+    this._rollSmooth = THREE.MathUtils.lerp(this._rollSmooth, targetRoll, Math.min(1, dt * 6));
+
     this.currentPos.lerp(_desiredPos, posAlpha);
     this.currentLook.lerp(_desiredLook, lookAlpha);
+    this.currentLook.y += this._pitchSmooth * 2.2;
 
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentLook);
+    this.camera.rotateZ(this._rollSmooth);
 
     this._updateFov(dt, THREE.MathUtils.lerp(this.baseFov, this.maxFov, speedRatio));
   }

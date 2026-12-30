@@ -15,12 +15,17 @@ export function createDefaultSaveState() {
     },
     timeOfDay: 17.85, // Forza Horizon 6 golden-hour sunset
     weather: 'CLEAR',
+    season: 'SPRING',
+    autoWeather: false,
     drivingMode: 'NORMAL',
     radioVolume: 0.65,
     radioMuted: false,
     radioTrackIndex: 0,
     graphicsQuality: '',
     claimedScenics: [],
+    speedTrapBests: {},
+    absEnabled: true,
+    tcsEnabled: true,
   };
 }
 
@@ -67,12 +72,17 @@ export function loadSaveState() {
       vehicleStatus,
       timeOfDay: typeof parsed.timeOfDay === 'number' ? ((parsed.timeOfDay % 24) + 24) % 24 : fallback.timeOfDay,
       weather: ['CLEAR', 'OVERCAST', 'RAIN'].includes(parsed.weather) ? parsed.weather : 'CLEAR',
+      season: ['SPRING', 'SUMMER', 'AUTUMN', 'WINTER'].includes(parsed.season) ? parsed.season : 'SPRING',
+      autoWeather: Boolean(parsed.autoWeather),
       drivingMode: ['NORMAL', 'SPORT', 'RACE'].includes(parsed.drivingMode) ? parsed.drivingMode : 'NORMAL',
       radioVolume: typeof parsed.radioVolume === 'number' ? Math.max(0, Math.min(1, parsed.radioVolume)) : fallback.radioVolume,
       radioMuted: Boolean(parsed.radioMuted),
       radioTrackIndex: typeof parsed.radioTrackIndex === 'number' ? Math.max(0, Math.floor(parsed.radioTrackIndex)) : 0,
       graphicsQuality: ['HIGH', 'MEDIUM', 'LOW'].includes(parsed.graphicsQuality) ? parsed.graphicsQuality : '',
       claimedScenics: Array.isArray(parsed.claimedScenics) ? parsed.claimedScenics.filter((x) => typeof x === 'string') : [],
+      speedTrapBests: parsed.speedTrapBests && typeof parsed.speedTrapBests === 'object' ? parsed.speedTrapBests : {},
+      absEnabled: parsed.absEnabled !== false,
+      tcsEnabled: parsed.tcsEnabled !== false,
     };
   } catch {
     return fallback;

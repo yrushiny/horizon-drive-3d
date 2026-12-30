@@ -667,6 +667,25 @@ export function createSportsCarMesh(vehicleId = 'gt_coupe', mods = {}) {
     }
   };
 
+  // Dynamic rear exhaust backfire flame flash (SPORT/RACE upshifts & lift-off!)
+  const exhaustFlashMat = new THREE.MeshBasicMaterial({
+    color: 0xff9f43,
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const exhaustFlashGeo = new THREE.ConeGeometry(0.11, 0.52, 8).rotateX(Math.PI / 2);
+  const exhaustFlashL = new THREE.Mesh(exhaustFlashGeo, exhaustFlashMat);
+  exhaustFlashL.position.set(-0.52, 0.34, 2.38);
+  const exhaustFlashR = exhaustFlashL.clone();
+  exhaustFlashR.position.x = 0.52;
+  root.add(exhaustFlashL, exhaustFlashR);
+
+  let _basePaintHex = new THREE.Color(mods.paintColor || '#c81d18');
+  let _dirtLevel = 0;
+  let _flashTimer = 0;
+
   const setHeadlights = (enabled) => {
     headlightMat.emissiveIntensity = enabled ? 3.2 : 1.3;
     tailLightMat.emissiveIntensity = enabled ? 2.55 : 1.25;
@@ -677,7 +696,38 @@ export function createSportsCarMesh(vehicleId = 'gt_coupe', mods = {}) {
     }
   };
 
+  const triggerExhaustPop = () => {
+    _flashTimer = 0.095;
+  };
+
+  const updateEffects = (dt, isOffroad = false, speedAbs = 0, isRain = false) => {
+    if (_flashTimer > 0) {
+      _flashTimer = Math.max(0, _flashTimer - dt);
+      exhaustFlashMat.opacity = (_flashTimer / 0.095) * 0.92;
+      const sc = 0.75 + (_flashTimer / 0.095) * 0.65;
+      exhaustFlashL.scale.set(sc, sc, sc);
+      exhaustFlashR.scale.set(sc, sc, sc);
+    } else if (exhaustFlashMat.opacity > 0) {
+      exhaustFlashMat.opacity = 0;
+    }
+
+    // Progressive subtle off-road dust patina (washed clean automatically in rain!)
+    if (isRain) {
+      _dirtLevel = Math.max(0, _dirtLevel - dt * 0.16);
+    } else if (isOffroad && speedAbs > 2.5) {
+      _dirtLevel = Math.min(1.0, _dirtLevel + dt * Math.min(0.055, speedAbs * 0.0022));
+    }
+    paintMat.roughness = 0.12 + _dirtLevel * 0.34;
+    paintMat.clearcoat = 1.0 - _dirtLevel * 0.52;
+  };
+
   applyCustomization(vehicleId, mods);
+  const origApply = applyCustomization;
+  const wrappedApply = (newId, newMods) => {
+    origApply(newId, newMods);
+    _basePaintHex.copy(paintMat.color);
+    _dirtLevel = 0;
+  };
 
   return {
     root,
@@ -693,7 +743,9 @@ export function createSportsCarMesh(vehicleId = 'gt_coupe', mods = {}) {
     get wheelRadius() {
       return wheelRadius;
     },
-    applyCustomization,
+    applyCustomization: wrappedApply,
     setHeadlights,
+    triggerExhaustPop,
+    updateEffects,
   };
 }

@@ -127,7 +127,8 @@ export function getTerrainHeight(x, z) {
 
   const flatMargin = isMountainRoad ? 17.5 : 4.5;
   const blendOut = isMountainRoad ? Math.min(70.0, TERRAIN_MAX_BLEND_OUT) : 42.0;
-  const recess = isMountainRoad ? 0.55 : 0.16;
+  // Flush recess so every road edge is seamlessly drivable on/off from grass & shoulders!
+  const recess = isMountainRoad ? 0.05 : 0.03;
 
   if (s.dist > s.halfW + blendOut) {
     if (natY > SEA_LEVEL + 0.6) {

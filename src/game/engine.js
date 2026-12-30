@@ -23,6 +23,10 @@ import { EnvironmentController } from './environment.js';
 import { TireEffectsSystem } from './tireEffects.js';
 import { VehicleRadioController } from './vehicleRadioController.js';
 import { ProceduralAudioEngine } from './audioEngine.js';
+import { PhotoModeController } from './photoMode.js';
+import { LivingWorldSystem } from './livingWorld.js';
+import { GPSSystem } from './gpsSystem.js';
+import { GamepadInput } from './gamepadInput.js';
 import { loadSaveState, writeSaveState } from './saveSystem.js';
 import { HUD } from '../ui/hud.js';
 import { Minimap } from '../ui/minimap.js';
@@ -135,6 +139,7 @@ export class GameEngine {
     this.waterSystem?.setQuality(cfg.id, cfg.planarReflections);
     this.worldObjects?.foliageSystem?.setQuality(cfg.id);
     this.environment?.setQuality(cfg.id);
+    this.livingWorld?.setQuality(cfg.id);
     this.hud?.setGraphicsQuality(cfg.label);
   }
 
@@ -283,6 +288,19 @@ export class GameEngine {
     this.tireEffects = new TireEffectsSystem(this.scene, sceneContext.isMobile);
     this.audioEngine = new ProceduralAudioEngine();
     this.audioEngine.setVehicle(this.playerState.currentVehicleId);
+    this.photoMode = new PhotoModeController(
+      this.camera,
+      this.renderer,
+      this.environment,
+      () => this.graphicsPipeline.render(),
+      () => this.chaseCamera.snapTo(this.vehicle)
+    );
+    this._prevGearForFlash = 'N';
+    this.livingWorld = new LivingWorldSystem(this.scene, sceneContext.isMobile);
+    this.gpsSystem = new GPSSystem(this.scene, (msg) => this.hud?.showToast(msg));
+    this.gamepadInput = new GamepadInput();
+    this.environment.autoWeather = Boolean(this.playerState.autoWeather);
+    this.worldObjects.foliageSystem?.setSeason(this.playerState.season || 'SPRING');
 
     this.onProgress(88, 'Loading 3D vehicle model & audio radio…');
     const mods = this._getCurrentMods();
@@ -463,6 +481,79 @@ export class GameEngine {
       this.hud.setAudioState(muted);
       this.hud.showToast(muted ? 'Engine Audio Muted' : 'Engine Audio On');
     });
+    const togglePhoto = () => {
+      if (this.locationModal.isOpen) return;
+      this.hud.setMenuOpen(false);
+      this.photoMode.toggle(this.vehicle.position, this.vehicle.quaternion);
+    };
+    this.hud.onPhotoClick(togglePhoto);
+    this._onPhotoKey = (e) => {
+      if (e.code === 'KeyO' && !e.repeat && !this.locationModal.isOpen) {
+        togglePhoto();
+      } else if (e.code === 'Escape' && this.photoMode.active) {
+        this.photoMode.exit();
+      } else if (e.code === 'KeyL' && !e.repeat && !this.locationModal.isOpen && !this.photoMode.active) {
+        this._toggleReplay();
+      }
+    };
+    window.addEventListener('keydown', this._onPhotoKey);
+
+    // Phase 7 — Seasons & Dynamic Weather Cycle
+    const SEASONS = ['SPRING', 'SUMMER', 'AUTUMN', 'WINTER'];
+    this.hud.setSeasonLabel(this.playerState.season || 'SPRING');
+    this.hud.setAutoWeatherLabel(Boolean(this.playerState.autoWeather));
+    this.hud.onSeasonClick(() => {
+      const idx = SEASONS.indexOf(this.playerState.season || 'SPRING');
+      const next = SEASONS[(idx + 1) % SEASONS.length];
+      this.playerState.season = next;
+      this.worldObjects.foliageSystem?.setSeason(next);
+      this.hud.setSeasonLabel(next);
+      this.hud.showToast(`Season: ${next}`);
+      this._persistSave();
+    });
+    this.hud.onAutoWeatherClick(() => {
+      this.playerState.autoWeather = !this.playerState.autoWeather;
+      this.environment.autoWeather = this.playerState.autoWeather;
+      this.hud.setAutoWeatherLabel(this.playerState.autoWeather);
+      this.hud.showToast(this.playerState.autoWeather ? 'Auto Weather: ON' : 'Auto Weather: OFF');
+      this._persistSave();
+    });
+
+    // Phase 9 — Expanded Map Click-to-Waypoint GPS & 30s Instant Replay
+    this.minimap.onWaypointSelect((wx, wz) => {
+      const wp = this.gpsSystem.setWaypoint(wx, wz, this.vehicle.position.x, this.vehicle.position.z);
+      this.minimap.setWaypointData(wp);
+      this.hud.showToast('GPS Waypoint Set!');
+    });
+    this._toggleReplay = () => {
+      if (this.gpsSystem.isReplaying) {
+        this.gpsSystem.stopReplay();
+        this.chaseCamera.snapTo(this.vehicle);
+        this.hud.showToast('Replay Ended');
+      } else if (this.gpsSystem.startReplay()) {
+        this.hud.setMenuOpen(false);
+        this.hud.showToast('Instant Replay (L to exit)');
+      } else {
+        this.hud.showToast('Drive a moment to record replay');
+      }
+    };
+    this.hud.onReplayClick(() => this._toggleReplay());
+
+    // Phase 10 — TCS & ABS Assist Toggles (persisted in saveSystem.js)
+    this.hud.setTcsLabel(this.playerState.tcsEnabled !== false);
+    this.hud.setAbsLabel(this.playerState.absEnabled !== false);
+    this.hud.onTcsClick(() => {
+      this.playerState.tcsEnabled = !this.playerState.tcsEnabled;
+      this.hud.setTcsLabel(this.playerState.tcsEnabled);
+      this.hud.showToast(`Traction Control: ${this.playerState.tcsEnabled ? 'ON' : 'OFF'}`);
+      this._persistSave();
+    });
+    this.hud.onAbsClick(() => {
+      this.playerState.absEnabled = !this.playerState.absEnabled;
+      this.hud.setAbsLabel(this.playerState.absEnabled);
+      this.hud.showToast(`ABS: ${this.playerState.absEnabled ? 'ON' : 'OFF'}`);
+      this._persistSave();
+    });
 
     const selectDrivingMode = (modeId) => {
       if (this.vehicle.drivingModeController.setMode(modeId)) {
@@ -508,52 +599,122 @@ export class GameEngine {
 
       const modalOpen = this.locationModal.isOpen;
       this.touchControls?.syncOverlayState(modalOpen || this.minimap.expanded);
-      const inputState = modalOpen
+      const kbInput = modalOpen
         ? { throttle: 0, brake: 1, steer: 0, handbrake: true, reset: false }
         : this.input.getState();
+      const padInput = modalOpen
+        ? null
+        : this.gamepadInput?.poll(
+            () => this.hud.setCameraMode(this.chaseCamera.cycleMode()),
+            () => {
+              const mode = this.vehicle.drivingModeController?.cycleMode?.();
+              if (mode) {
+                this.playerState.drivingMode = mode;
+                this.hud.setDrivingMode(mode);
+                this.hud.showToast(`Mode: ${mode}`);
+              }
+            },
+            () => { this.input.virtual.reset = true; }
+          );
+      const inputState = padInput
+        ? {
+            throttle: Math.max(kbInput.throttle, padInput.throttle),
+            brake: Math.max(kbInput.brake, padInput.brake),
+            steer: Math.abs(padInput.steer) > Math.abs(kbInput.steer) ? padInput.steer : kbInput.steer,
+            handbrake: kbInput.handbrake || padInput.handbrake,
+            reset: kbInput.reset,
+          }
+        : kbInput;
       this.input.virtual.reset = false;
+      this.vehicle.tcsEnabled = this.playerState.tcsEnabled !== false;
+      this.vehicle.absEnabled = this.playerState.absEnabled !== false;
 
       this.vehicle.wetGripMult = this.environment.getWetGripMultiplier();
       this.vehicle.weather = this.environment.weather;
 
-      while (this.accumulator >= FIXED_DT) {
-        this.trafficManager.stepPhysics(FIXED_DT, this.vehicle);
-        this.vehicle.stepPhysics(FIXED_DT, inputState);
-        this.world.step();
-        this.vehicle.capturePostPhysicsState();
+      const photoActive = Boolean(this.photoMode?.active);
+      const replaying = Boolean(this.gpsSystem?.isReplaying);
+      if (!photoActive && !replaying) {
+        while (this.accumulator >= FIXED_DT) {
+          this.trafficManager.stepPhysics(FIXED_DT, this.vehicle);
+          this.vehicle.stepPhysics(FIXED_DT, inputState);
+          this.world.step();
+          this.vehicle.capturePostPhysicsState();
 
-        if (!modalOpen && this.vehicle.speedKmh > 5) {
-          this._distanceBuffer += Math.abs(this.vehicle.forwardSpeed) * FIXED_DT;
-          if (this._distanceBuffer >= 100) {
-            this._distanceBuffer -= 100;
-            this.playerState.credits += 25;
+          if (!modalOpen && this.vehicle.speedKmh > 5) {
+            this._distanceBuffer += Math.abs(this.vehicle.forwardSpeed) * FIXED_DT;
+            if (this._distanceBuffer >= 100) {
+              this._distanceBuffer -= 100;
+              this.playerState.credits += 25;
+            }
           }
+          this.accumulator -= FIXED_DT;
         }
-        this.accumulator -= FIXED_DT;
       }
 
-      const alpha = this.accumulator / FIXED_DT;
-      this.vehicle.syncVisual(alpha, frameDt);
-      this.tireEffects.update(frameDt, this.vehicle);
-      this.trafficManager.syncVisuals(frameDt, this.vehicle.position);
-      this.chaseCamera.update(frameDt, this.vehicle);
-      this.environment.update(frameDt, this.vehicle.position, this.carMesh);
-      this.environment.updateTrafficSpray(frameDt, this.vehicle.position, this.trafficManager.agents);
-      this.worldObjects.storyProps?.update(frameDt, this.environment.isNight);
-      this.audioEngine?.update(
-        frameDt,
-        this.vehicle,
-        inputState,
-        this.environment.weather,
-        this.playerState.drivingMode,
-        this.trafficManager.agents
-      );
+      const alpha = photoActive || replaying ? 1.0 : this.accumulator / FIXED_DT;
+      if (replaying) {
+        if (!this.gpsSystem.sampleReplayFrame(frameDt, this.carMesh, this.camera)) {
+          this.chaseCamera.snapTo(this.vehicle);
+          this.hud.showToast('Replay Ended');
+        }
+      } else if (!photoActive) {
+        this.vehicle.syncVisual(alpha, frameDt);
+        this.tireEffects.update(frameDt, this.vehicle);
+        const showTrafficLights = this.environment.isNight || this.environment.weather === 'RAIN';
+        this.trafficManager.syncVisuals(frameDt, this.vehicle.position, showTrafficLights, this.environment.isNight);
+        this.chaseCamera.update(frameDt, this.vehicle);
+
+        // Exhaust backfire flame pop on SPORT/RACE high-RPM shifts
+        if (this.vehicle.gear !== this._prevGearForFlash) {
+          if (
+            this.playerState.drivingMode !== 'NORMAL' &&
+            this.vehicle.rpmNormalized > 0.56 &&
+            this._prevGearForFlash !== 'N' &&
+            this.vehicle.gear !== 'N'
+          ) {
+            this.carMesh.triggerExhaustPop?.();
+          }
+          this._prevGearForFlash = this.vehicle.gear;
+        }
+        const isOffroad =
+          this.vehicle.primarySurfaceLabel !== 'Asphalt' &&
+          this.vehicle.primarySurfaceLabel !== 'Wet Asphalt';
+        this.carMesh.updateEffects?.(
+          frameDt,
+          isOffroad,
+          Math.abs(this.vehicle.forwardSpeed || 0),
+          this.environment.weather === 'RAIN'
+        );
+      }
+      this.environment.update(photoActive ? 0 : frameDt, this.vehicle.position, this.carMesh);
+      if (!photoActive) {
+        this.environment.updateTrafficSpray(frameDt, this.vehicle.position, this.trafficManager.agents);
+        this.worldObjects.storyProps?.update(frameDt, this.environment.isNight);
+        this.livingWorld?.update(frameDt);
+        this.gpsSystem?.update(frameDt, this.vehicle, this.playerState.speedTrapBests, () => this._persistSave());
+        this.minimap?.setWaypointData(this.gpsSystem?.waypoint || null);
+        this.audioEngine?.update(
+          frameDt,
+          this.vehicle,
+          inputState,
+          this.environment.weather,
+          this.playerState.drivingMode,
+          this.trafficManager.agents
+        );
+      }
 
       const sunDir = this.environment.getSunDirection();
       _sunDir.copy(sunDir);
-      this.worldObjects.foliageSystem?.update(frameDt, _sunDir, this.vehicle.position);
-      this.waterSystem?.update(frameDt, this.environment.isNight, _sunDir, this.sunLight.color);
-      this.graphicsPipeline.updateAtmosphere(_sunDir, this.environment.isNight, this.environment.weather);
+      this.worldObjects.foliageSystem?.update(photoActive ? 0 : frameDt, _sunDir, this.vehicle.position);
+      this.waterSystem?.update(photoActive ? 0 : frameDt, this.environment.isNight, _sunDir, this.sunLight.color);
+      this.graphicsPipeline.updateAtmosphere(
+        _sunDir,
+        this.environment.isNight,
+        this.environment.weather,
+        this.vehicle.speedKmh,
+        photoActive
+      );
       // Staggered live CubeCamera reflection probe (real skyline, sakura & asphalt on car paint!)
       this.sceneContext?.updateReflectionProbe?.(
         this.vehicle.position,
@@ -658,6 +819,8 @@ export class GameEngine {
     window.removeEventListener('resize', this._onResize);
     window.removeEventListener('keydown', this._onEscKey);
     window.removeEventListener('keydown', this._onPerfKey);
+    window.removeEventListener('keydown', this._onPhotoKey);
+    this.photoMode?.dispose?.();
     this._perfEl?.removeEventListener('click', this._onPerfClick);
     this.input?.dispose();
     this.hud?.dispose?.();

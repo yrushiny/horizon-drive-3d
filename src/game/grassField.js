@@ -188,6 +188,15 @@ export class GrassFieldSystem {
     scene.add(this.mesh);
   }
 
+  setSeason(seasonId) {
+    const mat = this.mesh?.material;
+    if (!mat) return;
+    if (seasonId === 'AUTUMN') mat.color.setHex(0xdca85b);
+    else if (seasonId === 'WINTER') mat.color.setHex(0xcbd5df);
+    else if (seasonId === 'SUMMER') mat.color.setHex(0x88b86a);
+    else mat.color.setHex(0xffffff);
+  }
+
   setQuality(profile) {
     if (profile === 'LOW') {
       this.activeDim = 44;

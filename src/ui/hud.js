@@ -22,6 +22,12 @@ export class HUD {
     this.camBtnEl = document.getElementById('hud-cam-btn');
     this.resetBtnEl = document.getElementById('hud-reset-btn');
     this.audioBtnEl = document.getElementById('hud-audio-btn');
+    this.photoBtnEl = document.getElementById('hud-photo-btn');
+    this.seasonBtnEl = document.getElementById('hud-season-btn');
+    this.autoWeatherBtnEl = document.getElementById('hud-auto-weather-btn');
+    this.replayBtnEl = document.getElementById('hud-replay-btn');
+    this.tcsBtnEl = document.getElementById('hud-tcs-btn');
+    this.absBtnEl = document.getElementById('hud-abs-btn');
     this.menuBtnEl = document.getElementById('hud-menu-btn');
     this.menuPanelEl = document.getElementById('hud-menu-panel');
     this.menuCloseBtnEl = document.getElementById('hud-menu-close');
@@ -108,6 +114,20 @@ export class HUD {
       this.audioBtnEl.textContent = muted ? 'SFX: OFF' : 'SFX: ON';
     }
   }
+
+  onPhotoClick(cb) {
+    this.photoBtnEl?.addEventListener('click', cb);
+  }
+
+  onSeasonClick(cb) { this.seasonBtnEl?.addEventListener('click', cb); }
+  setSeasonLabel(label) { if (this.seasonBtnEl) this.seasonBtnEl.textContent = label; }
+  onAutoWeatherClick(cb) { this.autoWeatherBtnEl?.addEventListener('click', cb); }
+  setAutoWeatherLabel(on) { if (this.autoWeatherBtnEl) this.autoWeatherBtnEl.textContent = on ? 'AUTO SKY: ON' : 'AUTO SKY: OFF'; }
+  onReplayClick(cb) { this.replayBtnEl?.addEventListener('click', cb); }
+  onTcsClick(cb) { this.tcsBtnEl?.addEventListener('click', cb); }
+  setTcsLabel(on) { if (this.tcsBtnEl) this.tcsBtnEl.textContent = on ? 'TCS: ON' : 'TCS: OFF'; }
+  onAbsClick(cb) { this.absBtnEl?.addEventListener('click', cb); }
+  setAbsLabel(on) { if (this.absBtnEl) this.absBtnEl.textContent = on ? 'ABS: ON' : 'ABS: OFF'; }
 
   dispose() {
     clearTimeout(this._toastTimer);

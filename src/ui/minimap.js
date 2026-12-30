@@ -21,9 +21,19 @@ export class Minimap {
     this.fullCtx = this.fullCanvas?.getContext('2d') || null;
     this.expanded = false;
     this._miniAccum = 1; // Force immediate first draw
+    this.waypoint = null;
+    this._onWaypointClick = null;
 
     this._bindEvents();
     this._setupCanvases();
+  }
+
+  onWaypointSelect(cb) {
+    this._onWaypointClick = cb;
+  }
+
+  setWaypointData(wp) {
+    this.waypoint = wp;
   }
 
   _bindEvents() {
@@ -31,6 +41,20 @@ export class Minimap {
     this.closeBtn?.addEventListener('click', () => this.setExpanded(false));
     this.fullOverlay?.addEventListener('click', (e) => {
       if (e.target === this.fullOverlay) this.setExpanded(false);
+    });
+    this.fullCanvas?.addEventListener('click', (e) => {
+      if (!this._onWaypointClick) return;
+      const rect = this.fullCanvas.getBoundingClientRect();
+      const cx = ((e.clientX - rect.left) / rect.width) * this.fullW;
+      const cy = ((e.clientY - rect.top) / rect.height) * this.fullH;
+      const pad = 26;
+      const minX = -2050, maxX = 2050, minZ = -2150, maxZ = 1050;
+      const scale = Math.min((this.fullW - pad * 2) / (maxX - minX), (this.fullH - pad * 2) / (maxZ - minZ));
+      const offsetX = (this.fullW - (maxX - minX) * scale) / 2;
+      const offsetY = (this.fullH - (maxZ - minZ) * scale) / 2;
+      const wx = (cx - offsetX) / scale + minX;
+      const wz = (cy - offsetY) / scale + minZ;
+      this._onWaypointClick(wx, wz);
     });
   }
 
@@ -208,6 +232,22 @@ export class Minimap {
       ctx.stroke();
     }
 
+    // GPS waypoint route line & pin
+    if (this.waypoint?.route?.length > 1) {
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(toX(this.waypoint.route[0].x), toY(this.waypoint.route[0].z));
+      for (let i = 1; i < this.waypoint.route.length; i++) {
+        ctx.lineTo(toX(this.waypoint.route[i].x), toY(this.waypoint.route[i].z));
+      }
+      ctx.stroke();
+      ctx.fillStyle = '#22d3ee';
+      ctx.beginPath();
+      ctx.arc(toX(this.waypoint.x), toY(this.waypoint.z), 4.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     ctx.restore();
 
     if (this.northIndicator) {
@@ -336,6 +376,27 @@ export class Minimap {
       ctx.beginPath();
       ctx.arc(toMapX(ag.x), toMapY(ag.z), 2.2, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // GPS waypoint route & pulsing pin on expanded map
+    if (this.waypoint?.route?.length > 1) {
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 3.2;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(toMapX(this.waypoint.route[0].x), toMapY(this.waypoint.route[0].z));
+      for (let i = 1; i < this.waypoint.route.length; i++) {
+        ctx.lineTo(toMapX(this.waypoint.route[i].x), toMapY(this.waypoint.route[i].z));
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#22d3ee';
+      ctx.strokeStyle = '#090d14';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(toMapX(this.waypoint.x), toMapY(this.waypoint.z), 6.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
     }
 
     // Player arrow

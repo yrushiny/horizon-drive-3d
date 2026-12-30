@@ -25,6 +25,7 @@ const FH6ColorGradeShader = {
     uSunGlare: { value: 0.0 },
     uSunScreenPos: { value: new THREE.Vector2(0.5, 0.5) },
     uGlareColor: { value: new THREE.Color(1.0, 0.78, 0.52) },
+    uSpeedBlur: { value: 0.0 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -43,11 +44,25 @@ const FH6ColorGradeShader = {
     uniform float uSunGlare;
     uniform vec2 uSunScreenPos;
     uniform vec3 uGlareColor;
+    uniform float uSpeedBlur;
     varying vec2 vUv;
 
     void main() {
       vec4 tex = texture2D(tDiffuse, vUv);
       vec3 col = tex.rgb;
+
+      // Subtle peripheral radial speed blur above 135 km/h (keeps car & center crisp!)
+      if (uSpeedBlur > 0.002) {
+        vec2 radial = vUv - 0.5;
+        float edgeMask = smoothstep(0.18, 0.65, length(radial));
+        vec2 stepVec = radial * uSpeedBlur * edgeMask * 0.018;
+        vec3 acc = col * 0.36;
+        acc += texture2D(tDiffuse, vUv - stepVec * 1.0).rgb * 0.22;
+        acc += texture2D(tDiffuse, vUv - stepVec * 2.0).rgb * 0.16;
+        acc += texture2D(tDiffuse, vUv - stepVec * 3.0).rgb * 0.14;
+        acc += texture2D(tDiffuse, vUv - stepVec * 4.0).rgb * 0.12;
+        col = acc;
+      }
 
       // Photographic contrast pivot around mid-grey
       col = (col - 0.5) * uContrast + 0.5;
@@ -198,9 +213,16 @@ export class GraphicsPipeline {
     return cfg;
   }
 
-  updateAtmosphere(sunDir, isNight = false, weather = 'CLEAR') {
+  updateAtmosphere(sunDir, isNight = false, weather = 'CLEAR', speedKmh = 0, photoModeActive = false) {
     if (!this.gradePass || !sunDir) return;
     const u = this.gradePass.uniforms;
+
+    // Speed-sensitive peripheral radial blur (off in Photo Mode & LOW profile!)
+    const blurAmt =
+      photoModeActive || this.profileId === 'LOW'
+        ? 0.0
+        : THREE.MathUtils.clamp((speedKmh - 135) / 145, 0, 1) * 0.68;
+    u.uSpeedBlur.value = blurAmt;
 
     // Subtle golden-hour glare only when looking toward a low clear sun
     this.camera.getWorldDirection(_camForward);

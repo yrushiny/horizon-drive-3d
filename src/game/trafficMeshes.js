@@ -57,6 +57,32 @@ function createContactShadowTexture() {
   return new THREE.CanvasTexture(c);
 }
 
+function createHeadlightPoolTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  const grad = ctx.createRadialGradient(64, 112, 4, 64, 66, 62);
+  grad.addColorStop(0.0, 'rgba(255, 248, 224, 0.58)');
+  grad.addColorStop(0.45, 'rgba(232, 242, 255, 0.24)');
+  grad.addColorStop(1.0, 'rgba(220, 235, 255, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+
+const sharedHeadlightPoolMat = new THREE.MeshBasicMaterial({
+  map: createHeadlightPoolTexture(),
+  transparent: true,
+  opacity: 0.0,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  polygonOffset: true,
+  polygonOffsetFactor: -3,
+  polygonOffsetUnits: -3,
+});
+const sharedHeadlightPoolGeo = new THREE.PlaneGeometry(4.4, 8.8).rotateX(-Math.PI / 2);
+
 const sharedContactShadowMat = new THREE.MeshBasicMaterial({
   map: createContactShadowTexture(),
   transparent: true,
@@ -243,12 +269,32 @@ export function createTrafficVehicleMesh(type, colorIndex = 0) {
     emissiveIntensity: 0.6,
     roughness: 0.22,
   });
+  const signalMat = new THREE.MeshStandardMaterial({
+    color: 0x78350f,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 0.0,
+    roughness: 0.25,
+  });
+  const hlPool = new THREE.Mesh(sharedHeadlightPoolGeo, sharedHeadlightPoolMat);
+  hlPool.visible = false;
+  root.add(hlPool);
 
   let wheels = [];
   let length = 4.4;
   let halfWidth = 0.95;
   let halfHeight = 0.75;
   let maxSpeedKmh = 54;
+
+  const addHazardMarkers = () => {
+    for (const sx of [-1, 1]) {
+      const rearSig = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.10, 0.08), signalMat);
+      rearSig.position.set(sx * (halfWidth * 0.74), 0.72, length * 0.495);
+      const frontSig = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 0.08), signalMat);
+      frontSig.position.set(sx * (halfWidth * 0.74), 0.66, -length * 0.495);
+      root.add(rearSig, frontSig);
+    }
+    hlPool.position.set(0, 0.045, -length * 0.5 - 3.8);
+  };
 
   if (type === 'car' || type === 'suv') {
     const isSuv = type === 'suv';
@@ -286,6 +332,8 @@ export function createTrafficVehicleMesh(type, colorIndex = 0) {
       root,
       wheels,
       brakeMat,
+      signalMat,
+      hlPool,
       length,
       halfWidth,
       halfHeight,
@@ -296,6 +344,7 @@ export function createTrafficVehicleMesh(type, colorIndex = 0) {
       agentObj.wheels = [];
     });
 
+    addHazardMarkers();
     const contactQuad = new THREE.Mesh(sharedContactShadowGeo, sharedContactShadowMat);
     contactQuad.position.set(0, 0.035, 0);
     contactQuad.scale.set(halfWidth * 2.55, 1, length * 1.18);
@@ -450,6 +499,7 @@ export function createTrafficVehicleMesh(type, colorIndex = 0) {
     maxSpeedKmh = 64;
   }
 
+  addHazardMarkers();
   const contactQuad = new THREE.Mesh(sharedContactShadowGeo, sharedContactShadowMat);
   contactQuad.position.set(0, 0.035, 0);
   contactQuad.scale.set(halfWidth * 2.55, 1, length * 1.18);
@@ -459,9 +509,15 @@ export function createTrafficVehicleMesh(type, colorIndex = 0) {
     root,
     wheels,
     brakeMat,
+    signalMat,
+    hlPool,
     length,
     halfWidth,
     halfHeight,
     maxSpeedKmh,
   };
+}
+
+export function setTrafficHeadlightPoolIntensity(enabled, isNight = false) {
+  sharedHeadlightPoolMat.opacity = enabled ? (isNight ? 0.68 : 0.34) : 0.0;
 }

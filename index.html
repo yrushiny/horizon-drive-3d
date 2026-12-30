@@ -147,6 +147,12 @@
           <button id="hud-cam-btn" class="badge badge-util" type="button" title="Switch Camera">CAMERA (C)</button>
           <button id="hud-reset-btn" class="badge badge-util" type="button" title="Reset Vehicle">RESET (R)</button>
           <button id="hud-audio-btn" class="badge badge-util" type="button" title="Mute / Unmute Engine Audio">SFX: ON</button>
+          <button id="hud-photo-btn" class="badge badge-util" type="button" title="Open Photo Mode (O)">PHOTO (O)</button>
+          <button id="hud-season-btn" class="badge badge-util" type="button" title="Cycle Season">SPRING</button>
+          <button id="hud-auto-weather-btn" class="badge badge-util" type="button" title="Toggle Dynamic Weather Cycle">AUTO SKY: OFF</button>
+          <button id="hud-replay-btn" class="badge badge-util" type="button" title="30s Instant Replay (L)">REPLAY (L)</button>
+          <button id="hud-tcs-btn" class="badge badge-util" type="button" title="Toggle Traction Control">TCS: ON</button>
+          <button id="hud-abs-btn" class="badge badge-util" type="button" title="Toggle ABS Braking Assist">ABS: ON</button>
         </div>
 
         <div id="hud-perf" class="badge badge-perf menu-perf" title="Press P to toggle performance overlay">FPS -- · DC -- · --k TRI</div>
@@ -188,6 +194,23 @@
           <div id="hud-interact-sub" class="interact-sub">Browse & Switch Vehicles</div>
         </div>
       </button>
+
+      <!-- Interactive Freeze-Frame Photo Mode Bar -->
+      <div id="photo-mode-panel" class="photo-mode-panel hidden" role="dialog" aria-label="Photo Mode">
+        <div class="pm-sliders">
+          <label><span>FOV</span><input id="pm-fov" type="range" min="26" max="88" step="1" value="58" /></label>
+          <label><span>EXP</span><input id="pm-exposure" type="range" min="0.6" max="1.6" step="0.02" value="1.05" /></label>
+          <label><span>TIME</span><input id="pm-time" type="range" min="0" max="24" step="0.1" value="17.85" /></label>
+        </div>
+        <div class="pm-actions">
+          <button id="pm-snap" class="pm-btn pm-btn-primary" type="button">SNAP PNG</button>
+          <button id="pm-hide" class="pm-btn" type="button">HIDE UI</button>
+          <button id="pm-exit" class="pm-btn" type="button">EXIT (O)</button>
+        </div>
+      </div>
+
+      <!-- Screen-Space Rain Droplets Lens Overlay (Phase 7, CSS-only zero GPU cost) -->
+      <div id="rain-lens-overlay" class="rain-lens-overlay" aria-hidden="true"></div>
 
       <!-- Transient Status Toast -->
       <div id="hud-toast" class="hud-toast hidden"></div>

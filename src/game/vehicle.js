@@ -83,6 +83,8 @@ export class VehicleController {
     this.handbrakeController = new HandbrakeController();
     this.surfaceSystem = new SurfaceMaterialSystem();
     this.tirePhysics = new TirePhysicsController();
+    this.tcsEnabled = true;
+    this.absEnabled = true;
     this.drivingModeController = new DrivingModeController('NORMAL');
     this.tireType = spec.tireType || 'standard'; // 'standard' | 'sport' | 'offroad'
     this.weather = 'CLEAR';
@@ -300,7 +302,8 @@ export class VehicleController {
         driveThrottle = 0;
       }
     } else if (input.brake > 0 && this.forwardSpeed > 0.05) {
-      serviceBrake = input.brake;
+      // ABS modulates heavy high-speed threshold braking; turning ABS off increases hard lock tendency
+      serviceBrake = this.absEnabled ? input.brake : Math.min(1.0, input.brake * 1.18);
     }
 
     this.isBraking = serviceBrake > 0.05 || input.handbrake;
@@ -446,10 +449,9 @@ export class VehicleController {
       Math.abs(this.wheelStates[2]?.slipAngle || 0),
       Math.abs(this.wheelStates[3]?.slipAngle || 0)
     );
-    const tcsFactor = this.drivingModeController.computeTractionControlFactor(
-      maxRearSlip,
-      input.handbrake
-    );
+    const tcsFactor = this.tcsEnabled
+      ? this.drivingModeController.computeTractionControlFactor(maxRearSlip, input.handbrake)
+      : 1.0;
 
     let totalDriveForce = 0;
     if (!this.isShifting && this.gearIndex !== 0) {

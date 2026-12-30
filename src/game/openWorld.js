@@ -215,9 +215,9 @@ function buildCurvedRoadMesh(road, material, widthBonus = 0, extraY = 0, physics
   const uvs = new Float32Array(vertCount * 2);
   const indices = [];
 
-  // Strict non-fighting vertical hierarchy: dirt < rural/touge < city < roundabout < expressway/bridge
+  // Flush, leveled vertical hierarchy: virtually level with terrain while avoiding z-fighting
   const layerOff =
-    road.layer === 4 ? 0.11 : road.layer === 3 ? 0.085 : road.layer === 2 ? 0.065 : road.layer === 1 ? 0.045 : 0.025;
+    road.layer === 4 ? 0.05 : road.layer === 3 ? 0.04 : road.layer === 2 ? 0.035 : road.layer === 1 ? 0.03 : 0.02;
   const yOff = layerOff + extraY;
   let accumLen = 0;
 
@@ -257,25 +257,50 @@ function buildCurvedRoadMesh(road, material, widthBonus = 0, extraY = 0, physics
   geo.setIndex(indices);
   geo.computeVertexNormals();
 
-  // Lean 2-vertex-wide Rapier trimesh roadbed collider matching crown height cleanly
+  // Drive-on Rapier trimesh roadbed collider with gentle sloped shoulder aprons
+  // so cars can ALWAYS climb smoothly back onto any road from off-road grass/slopes!
   if (physics && pts.length >= 2) {
     const { RAPIER, world, staticBody } = physics;
-    const colPos = new Float32Array(pts.length * 6);
+    const isElevated = road.design === 'bridge' || road.id === 'harbor_pier_road';
+    const apronW = isElevated ? 0 : 2.2;
+    const apronDrop = isElevated ? 0 : 0.65;
+    const cols = isElevated ? 2 : 4;
+    const colPos = new Float32Array(pts.length * cols * 3);
     const colIdx = [];
     for (let i = 0; i < pts.length; i++) {
       const p = pts[i];
       const nx = -p.tz;
       const nz = p.tx;
       const py = (p.y ?? getTerrainHeight(p.x, p.z)) + yOff;
-      colPos[i * 6] = p.x - nx * halfW;
-      colPos[i * 6 + 1] = py;
-      colPos[i * 6 + 2] = p.z - nz * halfW;
-      colPos[i * 6 + 3] = p.x + nx * halfW;
-      colPos[i * 6 + 4] = py;
-      colPos[i * 6 + 5] = p.z + nz * halfW;
+      const base = i * cols * 3;
+      if (isElevated) {
+        colPos[base] = p.x - nx * halfW;
+        colPos[base + 1] = py;
+        colPos[base + 2] = p.z - nz * halfW;
+        colPos[base + 3] = p.x + nx * halfW;
+        colPos[base + 4] = py;
+        colPos[base + 5] = p.z + nz * halfW;
+      } else {
+        // Left sloped ramp -> Left edge -> Right edge -> Right sloped ramp
+        colPos[base] = p.x - nx * (halfW + apronW);
+        colPos[base + 1] = py - apronDrop;
+        colPos[base + 2] = p.z - nz * (halfW + apronW);
+        colPos[base + 3] = p.x - nx * halfW;
+        colPos[base + 4] = py;
+        colPos[base + 5] = p.z - nz * halfW;
+        colPos[base + 6] = p.x + nx * halfW;
+        colPos[base + 7] = py;
+        colPos[base + 8] = p.z + nz * halfW;
+        colPos[base + 9] = p.x + nx * (halfW + apronW);
+        colPos[base + 10] = py - apronDrop;
+        colPos[base + 11] = p.z + nz * (halfW + apronW);
+      }
       if (i < pts.length - 1) {
-        const a = i * 2;
-        colIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+        const a = i * cols;
+        const b = (i + 1) * cols;
+        for (let c = 0; c < cols - 1; c++) {
+          colIdx.push(a + c, a + c + 1, b + c, a + c + 1, b + c + 1, b + c);
+        }
       }
     }
     const triDesc = RAPIER.ColliderDesc.trimesh(colPos, new Uint32Array(colIdx))
@@ -403,17 +428,17 @@ export function buildOpenWorld(scene, RAPIER, world, maxAnisotropy) {
     // 3-lane circular tarmac carriageway (matches incoming road p.y cleanly!)
     const ringGeo = new THREE.RingGeometry(rb.innerR, rb.outerR + 0.6, 56).rotateX(-Math.PI / 2);
     const ringMesh = new THREE.Mesh(ringGeo, rbRoadMat);
-    ringMesh.position.set(rb.x, ry + 0.088, rb.z);
+    ringMesh.position.set(rb.x, ry + 0.042, rb.z);
     ringMesh.receiveShadow = true;
     scene.add(ringMesh);
 
-    // Exact Rapier trimesh collider for the roundabout carriageway ring so cars never sink ~25cm!
+    // Exact Rapier trimesh collider for the roundabout carriageway ring flush with incoming roads!
     {
       const rPos = ringGeo.attributes.position.array;
       const worldVerts = new Float32Array(rPos.length);
       for (let i = 0; i < rPos.length; i += 3) {
         worldVerts[i] = rPos[i] + rb.x;
-        worldVerts[i + 1] = rPos[i + 1] + ry + 0.088;
+        worldVerts[i + 1] = rPos[i + 1] + ry + 0.042;
         worldVerts[i + 2] = rPos[i + 2] + rb.z;
       }
       const rIndices = new Uint32Array(ringGeo.index.array);
@@ -429,7 +454,7 @@ export function buildOpenWorld(scene, RAPIER, world, maxAnisotropy) {
       new THREE.RingGeometry(rb.outerR - 0.8, rb.outerR - 0.3, 56).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.72 })
     );
-    yieldRing.position.set(rb.x, ry + 0.115, rb.z);
+    yieldRing.position.set(rb.x, ry + 0.056, rb.z);
     scene.add(yieldRing);
 
     // Raised weathered granite curb island (solid collider!)
@@ -559,7 +584,7 @@ export function buildOpenWorld(scene, RAPIER, world, maxAnisotropy) {
     const iy = roadSample.road ? roadSample.roadY : getTerrainHeight(inter.x, inter.z) + 0.16;
     const size = inter.z < 200 ? 15 : 21;
     const pad = new THREE.Mesh(new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2), junctionMat);
-    pad.position.set(inter.x, iy + 0.072, inter.z);
+    pad.position.set(inter.x, iy + 0.038, inter.z);
     pad.receiveShadow = true;
     scene.add(pad);
 
@@ -567,30 +592,30 @@ export function buildOpenWorld(scene, RAPIER, world, maxAnisotropy) {
       // Crosswalk zebra stripes + crisp painted stop bars + straight lane arrows!
       for (let i = -3; i <= 3; i++) {
         const stripeS = new THREE.Mesh(new THREE.PlaneGeometry(0.65, 2.2).rotateX(-Math.PI / 2), crosswalkMat);
-        stripeS.position.set(inter.x + i * 1.4, iy + 0.082, inter.z + 10.6);
+        stripeS.position.set(inter.x + i * 1.4, iy + 0.048, inter.z + 10.6);
         scene.add(stripeS);
         const stripeN = stripeS.clone();
-        stripeN.position.set(inter.x + i * 1.4, iy + 0.082, inter.z - 10.6);
+        stripeN.position.set(inter.x + i * 1.4, iy + 0.048, inter.z - 10.6);
         scene.add(stripeN);
       }
       // Solid stop bars ahead of crosswalks (NS & EW)
       const stopNS = new THREE.Mesh(new THREE.PlaneGeometry(8.2, 0.55).rotateX(-Math.PI / 2), crosswalkMat);
-      stopNS.position.set(inter.x + 4.4, iy + 0.083, inter.z + 12.6);
+      stopNS.position.set(inter.x + 4.4, iy + 0.049, inter.z + 12.6);
       const stopN = stopNS.clone();
-      stopN.position.set(inter.x - 4.4, iy + 0.083, inter.z - 12.6);
+      stopN.position.set(inter.x - 4.4, iy + 0.049, inter.z - 12.6);
       scene.add(stopNS, stopN);
 
       const stopE = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 8.2).rotateX(-Math.PI / 2), crosswalkMat);
-      stopE.position.set(inter.x + 12.6, iy + 0.083, inter.z - 4.4);
+      stopE.position.set(inter.x + 12.6, iy + 0.049, inter.z - 4.4);
       const stopW = stopE.clone();
-      stopW.position.set(inter.x - 12.6, iy + 0.083, inter.z + 4.4);
+      stopW.position.set(inter.x - 12.6, iy + 0.049, inter.z + 4.4);
       scene.add(stopE, stopW);
 
       // Painted incoming lane arrows
       const arrowS = new THREE.Mesh(arrowGeo, arrowDecalMat);
-      arrowS.position.set(inter.x + 4.4, iy + 0.083, inter.z + 17.5);
+      arrowS.position.set(inter.x + 4.4, iy + 0.049, inter.z + 17.5);
       const arrowN = new THREE.Mesh(arrowGeo, arrowDecalMat);
-      arrowN.position.set(inter.x - 4.4, iy + 0.083, inter.z - 17.5);
+      arrowN.position.set(inter.x - 4.4, iy + 0.049, inter.z - 17.5);
       arrowN.rotation.y = Math.PI;
       scene.add(arrowS, arrowN);
     }
@@ -1456,7 +1481,7 @@ export function buildOpenWorld(scene, RAPIER, world, maxAnisotropy) {
     if (isHwy || isTouge) {
       for (let i = 1; i < pts.length - 1; i += step) {
         const p = pts[i];
-        const py = (p.y ?? getTerrainHeight(p.x, p.z)) + (road.layer === 4 ? 0.128 : 0.065);
+        const py = (p.y ?? getTerrainHeight(p.x, p.z)) + (road.layer === 4 ? 0.068 : 0.045);
         const nx = -p.tz;
         const nz = p.tx;
         const yaw = Math.atan2(p.tx, p.tz);
