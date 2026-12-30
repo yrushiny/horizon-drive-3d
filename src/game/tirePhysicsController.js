@@ -42,14 +42,35 @@ export class TirePhysicsController {
       blend
     );
 
+    // --- Phase 11: Real Tire Temperature & Thermal Grip Window ---
+    const isWet = surface.id === 'wet_asphalt' || weatherGripMult < 0.9;
+    const ambientTemp = isWet ? 18 : 26;
+    if (wheelState.tireTemp === undefined) wheelState.tireTemp = ambientTemp;
+    const workHeat =
+      (Math.abs(vLat) * 0.45 + Math.abs(serviceBrake) * absForward * 0.14 + Math.abs(handbrakeEval.skidIntensity) * absForward * 0.25) *
+      (1.0 + wheelLoad / 6000);
+    const coolRate = (isWet ? 0.085 : 0.042) + absForward * 0.0014;
+    wheelState.tireTemp = THREE.MathUtils.clamp(
+      wheelState.tireTemp + (workHeat * 0.28 - (wheelState.tireTemp - ambientTemp) * coolRate) * dt,
+      ambientTemp,
+      132
+    );
+    const tTemp = wheelState.tireTemp;
+    const tempGripMult =
+      tTemp < 65
+        ? THREE.MathUtils.lerp(0.94, 1.04, THREE.MathUtils.clamp((tTemp - 24) / 41, 0, 1))
+        : tTemp <= 98
+          ? 1.04
+          : THREE.MathUtils.lerp(1.04, 0.90, THREE.MathUtils.clamp((tTemp - 98) / 34, 0, 1));
+
     // Load-sensitive peak friction coefficient referenced to THIS vehicle's static corner load
     const axleDist = wheelState.isFront ? spec.frontWeightDist : 1 - spec.frontWeightDist;
     const staticCornerLoad = spec.mass * 9.81 * axleDist * 0.5;
     const loadDrop = 1 - spec.loadSensitivity * Math.max(0, wheelLoad - staticCornerLoad);
     const effectiveMu = THREE.MathUtils.clamp(
-      spec.tireGripMu * wheelState.smoothedGrip * loadDrop,
+      spec.tireGripMu * wheelState.smoothedGrip * loadDrop * tempGripMult,
       0.18,
-      1.52
+      1.56
     );
 
     const maxLongForce = Math.max(

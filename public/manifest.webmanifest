@@ -1,0 +1,19 @@
+{
+  "name": "Horizon Drive — 3D Open-World Driving Simulator",
+  "short_name": "Horizon Drive",
+  "description": "Free-roam 3D open-world driving simulator with Rapier physics, day/night cycle, seasons, and coastal expressways.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b1018",
+  "theme_color": "#0b1018",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

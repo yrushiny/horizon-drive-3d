@@ -142,5 +142,16 @@ export default defineConfig({
   build: {
     target: 'es2020',
     assetsInlineLimit: 4096,
+    chunkSizeWarningLimit: 1800,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'vendor-three', test: /[\\/]node_modules[\\/]three[\\/]/ },
+            { name: 'vendor-rapier', test: /[\\/]node_modules[\\/]@dimforge[\\/]/ },
+          ],
+        },
+      },
+    },
   },
 });

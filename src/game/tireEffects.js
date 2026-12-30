@@ -18,6 +18,7 @@ const SURFACE_VFX = {
   grass: { skidColor: 0x3a4d28, particleColor: 0x6b7d42, size: 1.75, rise: 1.45, opacity: 0.32 },
   gravel: { skidColor: 0x585a5e, particleColor: 0xb2b6bc, size: 2.15, rise: 1.65, opacity: 0.34 },
   dirt: { skidColor: 0x4f3a27, particleColor: 0x9e7852, size: 2.25, rise: 1.85, opacity: 0.38 },
+  snow: { skidColor: 0xc2d0de, particleColor: 0xf1f5f9, size: 2.30, rise: 1.55, opacity: 0.42 },
 };
 
 function createSoftSmokeTexture() {
@@ -247,7 +248,14 @@ export class TireEffectsSystem {
           vehicle.speedKmh > 14
         ) {
           const spray = THREE.MathUtils.clamp(vehicle.speedKmh / 90, 0.2, 0.9);
-          this.emitSurfaceSpray(i, cp.x, cp.y, cp.z, ws.surfaceType === 'snow' ? 'gravel' : ws.surfaceType, spray);
+          this.emitSurfaceSpray(i, cp.x, cp.y, cp.z, ws.surfaceType, spray);
+          // Leave subtle surface ruts on soft dirt, sand, grass & snow even without locking wheels
+          if (
+            vehicle.speedKmh > 20 &&
+            (ws.surfaceType === 'snow' || ws.surfaceType === 'sand' || ws.surfaceType === 'dirt' || ws.surfaceType === 'grass')
+          ) {
+            this.emitSkid(i, cp.x, cp.y, cp.z, yaw, pitch, ws.surfaceType, 0.28);
+          }
         }
       }
     }

@@ -85,6 +85,8 @@ export class VehicleController {
     this.tirePhysics = new TirePhysicsController();
     this.tcsEnabled = true;
     this.absEnabled = true;
+    this.brakeTemp = 28;
+    this.brakeFadeMult = 1.0;
     this.drivingModeController = new DrivingModeController('NORMAL');
     this.tireType = spec.tireType || 'standard'; // 'standard' | 'sport' | 'offroad'
     this.weather = 'CLEAR';
@@ -121,6 +123,11 @@ export class VehicleController {
     this.rpm = this.spec.idleRpm;
     this.rpmNormalized = 0.12;
     this.shiftTimer = 0;
+    this.brakeTemp = 28;
+    this.brakeFadeMult = 1.0;
+    for (const ws of this.wheelStates) {
+      ws.tireTemp = 26;
+    }
     this.pendingGear = 0;
     this.isShifting = false;
 
@@ -213,6 +220,11 @@ export class VehicleController {
     this.rpm = this.spec.idleRpm;
     this.rpmNormalized = 0.12;
     this.shiftTimer = 0;
+    this.brakeTemp = 28;
+    this.brakeFadeMult = 1.0;
+    for (const ws of this.wheelStates) {
+      ws.tireTemp = 26;
+    }
     this.isShifting = false;
     this.condition = 100;
     this.fuel = 1.0;
@@ -306,7 +318,21 @@ export class VehicleController {
       serviceBrake = this.absEnabled ? input.brake : Math.min(1.0, input.brake * 1.18);
     }
 
+    // Phase 11 — Progressive Brake Rotor Heat & Fade (cools quickly on straights & in rain)
+    const isRain = this.weather === 'RAIN';
+    const brakeHeat = serviceBrake * absForward * 1.45;
+    const brakeCool = (isRain ? 0.11 : 0.055) + absForward * 0.0022;
+    this.brakeTemp = THREE.MathUtils.clamp(
+      this.brakeTemp + (brakeHeat - (this.brakeTemp - (isRain ? 20 : 28)) * brakeCool) * dt,
+      20,
+      680
+    );
+    this.brakeFadeMult =
+      this.brakeTemp > 440
+        ? THREE.MathUtils.lerp(1.0, 0.72, THREE.MathUtils.clamp((this.brakeTemp - 440) / 240, 0, 1))
+        : 1.0;
     this.isBraking = serviceBrake > 0.05 || input.handbrake;
+    const fadedServiceBrake = serviceBrake * this.brakeFadeMult;
 
     // Smooth speed-sensitive steering modulated by Driving Mode
     const speedNorm = THREE.MathUtils.clamp(absForward / 58, 0, 1);
@@ -578,7 +604,7 @@ export class VehicleController {
         vLat,
         totalDriveForce,
         driveShare: driveShares[i],
-        serviceBrake,
+        serviceBrake: fadedServiceBrake,
         handbrakeEval: hb,
         absForward,
         dt,

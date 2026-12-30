@@ -24,6 +24,11 @@ async function bootstrap() {
 
     // Expose engine on window for quick debugging during development
     window.__HORIZON_ENGINE__ = engine;
+
+    // Register offline-capable mobile PWA service worker in production builds only
+    if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
   } catch (err) {
     console.error('Failed to initialize Horizon Drive prototype:', err);
     if (loadingStatus) {
